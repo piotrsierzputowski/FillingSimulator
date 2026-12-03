@@ -1,0 +1,985 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Symulator nalewania</title>
+<meta name="description" content="Symulator nalewania do butelki: automatyczne wyliczanie pozycji i prędkości nalewaka (FB_FILLER CL100) oraz symulacja 3D cyklu dozowania.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Nunito+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  color-scheme: light;
+  --bg:#f3f3f4; --panel:#ffffff; --panel-2:#f5f5f7; --fg:#1d1d22; --muted:#6b6e76;
+  --line:#e2e2e6; --line-2:#cfd0d5;
+  --accent:#e5007d; --accent-fg:#ffffff; --accent-soft:#fde6f2;
+  --teal:#1f8fb5; --warnc:#f29100; --scene:#f1f1f3;
+  --p-down:#3d4048; --p-pre:#cdcfd4; --p-fill:#e5007d; --p-fill2:#f066ad; --p-fill3:#f48cc0; --p-fill4:#f7b3d5;
+  --p-up:#6b6f79; --p-drip:#a3a7b0; --p-end:#9a9ea7;
+  --font-ui:"Nunito Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --font-num:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 var(--font-ui)}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.num,.mono{font-family:var(--font-num);font-variant-numeric:tabular-nums}
+
+/* top bar */
+.top{position:sticky;top:0;z-index:20;height:64px;background:var(--panel);border-bottom:1px solid var(--line);
+  display:flex;align-items:center;gap:16px;padding:0 20px}
+.mark{width:34px;height:34px;border-radius:8px;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:800;letter-spacing:.04em}
+.top .ttl{font-weight:800;font-size:16px}
+.top .sub{color:var(--muted);font-size:12.5px}
+.top .sp{flex:1}
+.btn{background:#fff;border:1px solid var(--line-2);border-radius:6px;padding:6px 12px;font-size:13px;font-weight:600;cursor:pointer}
+.btn:hover{border-color:var(--muted)}
+.btn.main{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.btn.sm{padding:3px 8px;font-size:12px}
+
+/* layout */
+.wrap{display:grid;grid-template-columns:380px minmax(0,1fr);gap:16px;padding:16px;align-items:start}
+.side{position:sticky;top:80px;max-height:calc(100vh - 96px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+.main{display:flex;flex-direction:column;gap:16px;min-width:0}
+@media (max-width:1100px){
+  .wrap{grid-template-columns:1fr}
+  .side{position:static;max-height:none;order:2}
+  .kpis{grid-template-columns:repeat(2,1fr)!important}
+}
+@media (max-width:640px){
+  .wrap{padding:16px 16px}
+  .top{padding:0 16px}.top .sub{display:none}
+  .scene-hdr{display:none}
+  .views{position:static!important;margin:8px}
+}
+
+/* side panel */
+.intro{padding:18px 18px 14px;border-bottom:1px solid var(--line)}
+.eyebrow{font-size:12px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+.intro h1{font-size:26px;font-weight:800;margin:4px 0 6px;line-height:1.15}
+.note{color:var(--muted);font-size:12.5px;line-height:1.55}
+.grp{padding:14px 18px;border-bottom:1px solid var(--line)}
+.grp h2,.card h2,summary{font-size:12px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:#3a3c42;margin:0 0 10px}
+.prm{margin:0 0 10px}
+.prm .lbl{display:flex;justify-content:space-between;gap:8px;font-size:13px}
+.prm .lbl .a{color:var(--muted);font-family:var(--font-num);font-size:11px}
+.prm .lbl .u{color:var(--muted);font-family:var(--font-num);font-size:11px;white-space:nowrap}
+.prm .ctl{display:flex;gap:10px;align-items:center;margin-top:3px}
+.prm input[type=range]{flex:1;accent-color:var(--accent);min-width:0}
+.prm input[type=number]{width:88px;background:var(--panel-2);border:1px solid var(--line);border-radius:5px;padding:3px 6px;text-align:right;font-family:var(--font-num);font-size:12.5px}
+.chk{display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:6px 0}
+.chk input{width:16px;height:16px;accent-color:var(--accent);margin-top:2px;flex:none}
+.seg{display:inline-flex;background:#ececef;border-radius:7px;padding:2px;gap:2px;flex-wrap:wrap}
+.seg button{border:0;background:transparent;padding:5px 10px;border-radius:5px;font-size:12.5px;font-weight:600;cursor:pointer;color:#45474e}
+.seg button[aria-pressed=true]{background:#fff;color:var(--fg);box-shadow:inset 0 -2px 0 var(--accent)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+select{background:var(--panel-2);border:1px solid var(--line);border-radius:5px;padding:4px 6px;font-size:13px}
+
+/* profile table */
+.prof{width:100%;border-collapse:collapse;font-size:12px;margin:8px 0}
+.prof th{font-weight:700;color:var(--muted);text-align:right;padding:3px 4px;border-bottom:1px solid var(--line);font-size:11px}
+.prof td{padding:2px 3px;text-align:right}
+.prof input{width:70px;background:var(--panel-2);border:1px solid var(--line);border-radius:4px;padding:2px 5px;text-align:right;font-family:var(--font-num);font-size:12px}
+.prof .del{border:0;background:none;color:var(--muted);cursor:pointer;font-size:15px;line-height:1}
+.prof .del:hover{color:var(--accent)}
+
+/* cards */
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+.scene-card{padding:0;overflow:hidden}
+.scene{position:relative;height:62vh;min-height:380px;background:var(--scene)}
+.scene canvas{display:block;width:100%;height:100%;touch-action:none}
+.scene-hdr{position:absolute;left:14px;top:12px;pointer-events:none}
+.scene-hdr b{display:block;font-size:12px;font-weight:800;letter-spacing:.14em;text-transform:uppercase}
+.scene-hdr span{font-size:12px;color:var(--muted)}
+.views{position:absolute;right:12px;top:10px}
+.axes-hint{position:absolute;left:14px;bottom:10px;font-size:11px;color:var(--muted);pointer-events:none}
+.axes-hint i{font-style:normal;font-weight:800}
+.dock{border-top:1px solid var(--line);padding:12px 16px}
+.dock-cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.dock .k{font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#5b5e66}
+.dock .v{font-family:var(--font-num);font-size:13px;margin:2px 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar{height:3px;background:var(--line);border-radius:2px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--accent)}
+.ctrls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.ctrls .t{font-family:var(--font-num);font-size:13px;margin-left:auto}
+#tslider{width:100%;accent-color:var(--accent);margin-top:8px}
+.stepbox{background:var(--panel-2);border-left:3px solid var(--accent);padding:6px 10px;margin-top:10px;font-size:13px;border-radius:0 6px 6px 0}
+.stepbox b{font-family:var(--font-num)}
+
+/* KPI */
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 16px}
+.kpi.main{box-shadow:inset 0 -3px 0 var(--accent)}
+.kpi .k{font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#5b5e66}
+.kpi .v{font-family:var(--font-num);font-size:24px;font-weight:500;font-variant-numeric:tabular-nums;margin-top:2px}
+.kpi .v small{font-size:12px;color:var(--muted);margin-left:3px}
+.kpi .s{font-size:12px;color:var(--muted)}
+
+/* tables */
+.rt{width:100%;border-collapse:collapse;font-size:11.5px}
+.rt th{text-align:left;color:var(--muted);font-weight:700;border-bottom:1px solid var(--line);padding:5px 6px}
+.rt td{border-bottom:1px solid var(--line);padding:5px 6px}
+.rt td.n,.rt th.n{text-align:right;font-family:var(--font-num);font-variant-numeric:tabular-nums}
+.rt tr.cur td{background:var(--accent-soft)}
+.rt input{width:80px;background:var(--panel-2);border:1px solid var(--line);border-radius:4px;padding:2px 5px;text-align:right;font-family:var(--font-num);font-size:11.5px}
+.rt .auto{color:var(--accent);font-size:10.5px;font-weight:700}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+@media (max-width:1300px){.two{grid-template-columns:1fr}}
+
+/* charts */
+svg.ch{width:100%;height:auto;display:block}
+svg.ch .frame{fill:none;stroke:var(--line)}
+svg.ch .grid{stroke:var(--line);stroke-width:1}
+svg.ch text{font-family:var(--font-num);font-size:10.5px;fill:var(--muted)}
+svg.ch .main{fill:none;stroke:var(--accent);stroke-width:2.2;stroke-linejoin:round}
+svg.ch .ref{fill:none;stroke:#6b6e76;stroke-width:1.3;stroke-dasharray:5 4}
+svg.ch .teal{fill:none;stroke:var(--teal);stroke-width:1.8;stroke-linejoin:round}
+svg.ch .hl{stroke:var(--line-2);stroke-dasharray:3 3}
+svg.ch .cursor{stroke:var(--fg);stroke-width:1}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:6px}
+.legend i{display:inline-block;width:16px;height:0;border-top:2.2px solid;vertical-align:middle;margin-right:5px}
+.phasebar{position:relative;height:22px;border-radius:4px;overflow:hidden;display:flex;background:var(--line)}
+.phasebar div{height:100%}
+.phasebar .pc{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--fg)}
+.plegend{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:4px 16px;margin-top:10px;font-size:12px}
+.plegend span{display:flex;gap:8px;align-items:center}
+.plegend i{width:12px;height:12px;border-radius:2px;flex:none}
+.plegend b{font-family:var(--font-num);font-weight:500;margin-left:auto}
+.warns{margin:0;padding-left:18px}
+.warns li{color:var(--warnc);font-weight:700;font-size:13px;margin:3px 0}
+.warns li.ok{color:var(--muted);font-weight:400;list-style:none;margin-left:-18px}
+details{border-top:1px solid var(--line);padding-top:10px}
+details summary{cursor:pointer;margin:0}
+details ul{color:var(--muted);font-size:12.5px;line-height:1.55;padding-left:18px}
+@media (prefers-reduced-motion: reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="mark" aria-hidden="true">F</div>
+  <div><div class="ttl">Symulator nalewania</div><div class="sub">1 nalewak · 1 butelka · sekwencja FB_FILLER (CL100)</div></div>
+  <div class="sp"></div>
+  <button class="btn" id="btnExport" title="Zapisz parametry do pliku JSON">Eksport</button>
+  <label class="btn" title="Wczytaj parametry z pliku JSON">Import<input type="file" id="fileImport" accept=".json,application/json" hidden></label>
+  <button class="btn" id="btnReset" title="Przywróć wartości domyślne">Domyślne</button>
+</header>
+
+<div class="wrap">
+  <aside class="side" aria-label="Parametry">
+    <div class="intro">
+      <div class="eyebrow">Filler · nalewak</div>
+      <h1>Nalewanie z podążaniem za lustrem</h1>
+      <div class="note">Wpisz dozę, czas, geometrię butelki i pozycje osi. Symulator wylicza pozycje pośrednie, pozycję końcową i prędkości podnoszenia tak, żeby koniec nalewaka trzymał zadaną odległość od lustra, a potem odtwarza cykl tak, jak wykona go program PLC.</div>
+    </div>
+    <div class="grp" id="g-dose"><h2>Dozowanie</h2></div>
+    <div class="grp" id="g-bottle"><h2>Butelka</h2>
+      <div class="row" style="margin-bottom:8px">
+        <span class="note" style="margin:0">Przekrój:</span>
+        <div class="seg" id="segShape" role="group" aria-label="Kształt przekroju">
+          <button data-v="2" aria-pressed="true">Okrągły / elipsa</button>
+          <button data-v="5">Prostokąt zaokr.</button>
+          <button data-v="20">Prostokąt</button>
+        </div>
+      </div>
+      <div class="row">
+        <span class="note" style="margin:0">Wzór:</span>
+        <select id="preset" aria-label="Wzór butelki">
+          <option value="">— wybierz —</option>
+          <option value="r1000">Okrągła 1 l</option>
+          <option value="boston300">Boston 300 ml</option>
+          <option value="rect2000">Kanister prostokątny 2 l</option>
+          <option value="oval500">Owalna 500 ml</option>
+        </select>
+      </div>
+      <table class="prof" aria-label="Profil butelki">
+        <thead><tr><th>Wysokość<br>[mm]</th><th>Szerokość<br>[mm]</th><th>Długość<br>[mm]</th><th></th></tr></thead>
+        <tbody id="profBody"></tbody>
+      </table>
+      <div class="row"><button class="btn sm" id="btnAddRow">+ Dodaj punkt</button><span class="note" id="profInfo"></span></div>
+      <div class="note" style="margin-top:6px">Wymiary wewnętrzne. Wysokość liczona od dna; ostatni punkt to wylot szyjki. Między punktami wymiary zmieniają się liniowo.</div>
+      <div style="margin-top:12px" id="g-bottle-prm"></div>
+    </div>
+    <div class="grp" id="g-nozzle"><h2>Nalewak i pozycje osi</h2></div>
+    <div class="grp" id="g-drive"><h2>Napęd i sekwencja PLC</h2>
+      <label class="chk"><input type="checkbox" id="chkEarly" checked><span>Start dozowania 50 mm przed poz. startu (krok 310 CL100, gdy poz. startu ≠ poz. 2/3/4)</span></label>
+      <div class="note" style="margin:8px 0 4px">Przypisanie punktów do rejestrów:</div>
+      <div class="seg" id="segMap" role="group" aria-label="Przypisanie rejestrów">
+        <button data-v="code" aria-pressed="true">Zgodnie z kodem CL100</button>
+        <button data-v="logic">Kolejność logiczna</button>
+      </div>
+      <div class="note" style="margin-top:6px" id="mapNote"></div>
+    </div>
+    <div class="grp"><h2>Wynik</h2>
+      <div class="seg" id="segMode" role="group" aria-label="Tryb nastaw">
+        <button data-v="auto" aria-pressed="true">Auto (wyliczone)</button>
+        <button data-v="manual">Ręczne nastawy</button>
+      </div>
+      <div class="note" style="margin-top:6px">W trybie ręcznym pola w tabeli „Nastawy PLC” są edytowalne. Start: ostatnie wartości wyliczone.</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <section class="card scene-card" aria-label="Scena 3D">
+      <div class="scene" id="scene">
+        <div class="scene-hdr"><b>Symulacja dozowania 3D</b><span>FB_FILLER CL100 · oś nalewaka 0 = góra</span></div>
+        <div class="views seg" id="segView" role="group" aria-label="Widok">
+          <button data-v="iso" aria-pressed="true">3D</button><button data-v="front">Przód</button><button data-v="side">Bok</button>
+        </div>
+        <div class="axes-hint"><i style="color:#d33">X</i> <i style="color:#2a9d3a">Y</i> <i style="color:#2a5ad3">Z</i> · obrót: przeciągnij · zoom: kółko · przesuw: prawy przycisk</div>
+      </div>
+      <div class="dock">
+        <div class="dock-cols">
+          <div><div class="k">Faza</div><div class="v" id="dPhase">–</div><div class="bar"><i id="bPhase"></i></div></div>
+          <div><div class="k">Objętość</div><div class="v" id="dVol">–</div><div class="bar"><i id="bVol"></i></div></div>
+          <div><div class="k">Pozycja osi</div><div class="v" id="dPos">–</div><div class="bar"><i id="bPos"></i></div></div>
+        </div>
+        <div class="ctrls">
+          <button class="btn main" id="btnPlay">▶ Odtwarzaj</button>
+          <button class="btn" id="btnRestart">⏮ Od początku</button>
+          <select id="selSpeed" aria-label="Prędkość odtwarzania">
+            <option value="0.1">0,1×</option><option value="0.25">0,25×</option><option value="0.5">0,5×</option>
+            <option value="1" selected>1×</option><option value="2">2×</option><option value="5">5×</option>
+          </select>
+          <label class="chk" style="margin:0"><input type="checkbox" id="chkCut"><span>Przekrój butelki</span></label>
+          <span class="t" id="dTime">0,00 s</span>
+        </div>
+        <input type="range" id="tslider" min="0" max="1000" value="0" step="1" aria-label="Czas symulacji">
+        <div class="stepbox" id="stepBox">–</div>
+      </div>
+    </section>
+
+    <section class="kpis">
+      <div class="kpi main"><div class="k">Maks. odchyłka od lustra</div><div class="v" id="kDev">–</div><div class="s" id="kDevS"></div></div>
+      <div class="kpi"><div class="k">Czas cyklu nalewaka</div><div class="v" id="kCycle">–</div><div class="s" id="kCycleS"></div></div>
+      <div class="kpi"><div class="k">Przepływ</div><div class="v" id="kFlow">–</div><div class="s" id="kFlowS"></div></div>
+      <div class="kpi"><div class="k">Poziom końcowy</div><div class="v" id="kLevel">–</div><div class="s" id="kLevelS"></div></div>
+    </section>
+
+    <section class="card">
+      <h2>Nastawy PLC (FB_FILLER / FB_PLC_NozzleDosing)</h2>
+      <table class="rt" id="plcTable"></table>
+      <div class="note" style="margin-top:8px" id="plcNote"></div>
+    </section>
+
+    <section class="card">
+      <h2>Ostrzeżenia</h2>
+      <ul class="warns" id="warns"></ul>
+    </section>
+
+    <section class="card">
+      <h2>Oś czasu faz</h2>
+      <div class="phasebar" id="phaseBar"></div>
+      <div class="plegend" id="phaseLegend"></div>
+    </section>
+
+    <div class="two">
+      <section class="card">
+        <h2>Pozycja końca nalewaka i lustro</h2>
+        <svg class="ch" id="chPos" viewBox="0 0 640 230" role="img" aria-label="Pozycja osi i lustra w czasie"></svg>
+        <div class="legend"><span><i style="border-color:var(--accent)"></i>koniec nalewaka (PLC)</span><span><i style="border-color:#6b6e76;border-top-style:dashed"></i>tor idealny</span><span><i style="border-color:var(--teal)"></i>lustro cieczy</span></div>
+      </section>
+      <section class="card">
+        <h2>Zanurzenie końca pod lustrem</h2>
+        <svg class="ch" id="chImm" viewBox="0 0 640 230" role="img" aria-label="Zanurzenie końca nalewaka w czasie"></svg>
+        <div class="legend"><span><i style="border-color:var(--accent)"></i>zanurzenie (+ pod lustrem)</span><span><i style="border-color:#6b6e76;border-top-style:dashed"></i>zadane</span></div>
+      </section>
+      <section class="card">
+        <h2>Natężenie przepływu</h2>
+        <svg class="ch" id="chFlow" viewBox="0 0 640 200" role="img" aria-label="Natężenie przepływu w czasie"></svg>
+      </section>
+      <section class="card">
+        <h2>Prędkość osi nalewaka</h2>
+        <svg class="ch" id="chVel" viewBox="0 0 640 200" role="img" aria-label="Prędkość osi w czasie"></svg>
+      </section>
+    </div>
+
+    <section class="card">
+      <h2>Profil butelki i krzywa objętości</h2>
+      <div class="two">
+        <svg class="ch" id="chProf" viewBox="0 0 640 260" role="img" aria-label="Profil butelki"></svg>
+        <svg class="ch" id="chVolH" viewBox="0 0 640 260" role="img" aria-label="Objętość w funkcji wysokości"></svg>
+      </div>
+      <details style="margin-top:14px" open>
+        <summary>Założenia modelu</summary>
+        <ul>
+          <li><b>Oś:</b> wartość rośnie w dół, 0 = najwyższy punkt. „Pozycja dna” to położenie osi, przy którym koniec nalewaka dotyka dna butelki. Lustro w układzie osi: <span class="mono">z_lustra = z_dna − h(V)</span>.</li>
+          <li><b>Pozycja końca względem lustra</b> <span class="mono">e</span>: + koniec pod lustrem (zanurzenie), − nad lustrem. Tor idealny: <span class="mono">z = min(z_start, z_lustra + e)</span>.</li>
+          <li><b>Przepływ:</b> natężenie stałe w fazie szybkiej, w fazie wolnej (początek i koniec dawki) zredukowane do zadanego %. Natężenie fazy szybkiej dobrane tak, żeby cała doza weszła w zadanym czasie od otwarcia zaworu.</li>
+          <li><b>Wyliczenie nastaw:</b> tor idealny od chwili oderwania od poz. startu do końca dozowania przybliżany trzema odcinkami prostymi (minimalizacja maksymalnej odchyłki). Końce odcinków to pozycje pośrednie i końcowa, nachylenia to prędkości. Wartości zaokrąglone do rozdzielczości rejestrów (0,1 mm, 0,1 mm/s, 0,01 s, 1 ml).</li>
+          <li><b>Start podnoszenia</b> w PLC: dawka &gt; dawka wstępna (flowWC, krok 330), potem opóźnienie %MW155 (krok 340). Dawka wstępna wyliczana jako objętość w chwili <span class="mono">t_oderwania − %MW155</span>. Dawka główna (DOS 400105) musi być większa niż wstępna, inaczej flowWC nie wystąpi.</li>
+          <li><b>Sekwencja PLC</b> odtwarzana krok po kroku jak w CL100: 300/310 zjazd, 320–340 start dozowania, 400/410 → 450/460 → 500/510 podnoszenie z trzema prędkościami, 600 postój, 900 lub 1000–1040 powrót do poz. oczekiwania. Krok 410 sprawdza najpierw %MW110 (poz. 2), potem %MW151 (poz. 1).</li>
+          <li><b>Koniec dozowania</b> (dosingModule.done) zgłaszany po zamknięciu zaworu i opóźnieniu pomiaru dopływu (DOS 400151). Pominięte: dopływ po zamknięciu, opóźnienia zaworów, wypieranie cieczy przez zanurzony nalewak, piana.</li>
+          <li><b>Ruch osi:</b> profil trapezowy z jednym przyspieszeniem dla rozpędzania i hamowania; zmiana prędkości w locie (contMove) z tym samym przyspieszeniem.</li>
+          <li><b>Skala rejestrów:</b> pozycje w 0,1 mm (500 jedn. = 50 mm, krok 310). Dla prędkości przyjęto tę samą skalę 0,1 mm/s – do potwierdzenia na maszynie.</li>
+          <li><b>Kształt przekroju:</b> superelipsa o wykładniku 2 (elipsa), 5 (prostokąt zaokrąglony) lub 20 (prostokąt). Pole przekroju liczone z tej samej krzywej co model 3D: <span class="mono">A = k·szer·dł</span>, k = <span class="mono" id="kArea"></span>.</li>
+        </ul>
+      </details>
+    </section>
+  </main>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+'use strict';
+/* ===================== parameters ===================== */
+const PARAMS = [
+  // group, id, label, addr, unit, min, max, step, default, decimals
+  ['g-dose','dose','Doza','DOS 400107','ml',10,5000,1,750,0],
+  ['g-dose','time','Czas nalewania (od otwarcia zaworu)','','s',0.5,60,0.05,6,2],
+  ['g-dose','slowStart','Faza wolna na początku','FL 400423','% dawki',0,60,1,10,0],
+  ['g-dose','slowEnd','Faza wolna na końcu','FL 400424','% dawki',0,80,1,20,0],
+  ['g-dose','slowRatio','Przepływ w fazie wolnej','','% szybkiej',5,100,1,40,0],
+  ['g-bottle-prm','zBottom','Pozycja dna butelki względem 0 osi','','mm',20,1500,0.1,420,1],
+  ['g-nozzle','zStart','Pozycja rozpoczęcia dozowania','%MW111','mm',0,1500,0.1,410,1],
+  ['g-nozzle','zWait','Pozycja oczekiwania na kolejny cykl','%MW109','mm',0,1500,0.1,100,1],
+  ['g-nozzle','offset','Koniec nalewaka względem lustra (+ pod lustrem)','','mm',-60,60,0.5,5,1],
+  ['g-nozzle','dNozzle','Średnica zewnętrzna nalewaka','','mm',3,60,0.5,16,1],
+  ['g-nozzle','lNozzle','Długość nalewaka (koniec → wózek)','','mm',50,1000,1,300,0],
+  ['g-drive','vDown','Prędkość zjazdu','%MW112','mm/s',10,2000,1,400,0],
+  ['g-drive','vUp','Prędkość powrotu po cyklu','%MW114','mm/s',10,2000,1,400,0],
+  ['g-drive','acc','Przyspieszenie osi','FL 400201','mm/s²',100,10000,10,1000,0],
+  ['g-drive','dUpFirst','Opóźnienie podnoszenia po dawce wstępnej','%MW155','s',0,2,0.01,0.1,2],
+  ['g-drive','dUpAfter','Opóźnienie podnoszenia po dozowaniu','%MW152','s',0,3,0.01,0.2,2],
+  ['g-drive','dCorr','Opóźnienie obliczenia korekty (koniec dozowania)','DOS 400151','s',0,3,0.05,0.5,2],
+];
+const PRESETS = {
+  r1000:{shape:2,dose:800,prof:[[0,78,78],[5,80,80],[160,80,80],[175,70,70],[195,40,40],[205,26,26],[230,24,24]]},
+  boston300:{shape:2,dose:270,prof:[[0,56,56],[4,60,60],[95,60,60],[108,50,50],[120,28,28],[126,21,21],[150,20,20]]},
+  rect2000:{shape:5,dose:1900,prof:[[0,90,135],[6,95,140],[195,95,140],[215,75,100],[232,40,40],[240,32,32],[268,30,30]]},
+  oval500:{shape:2,dose:450,prof:[[0,50,80],[4,54,86],[130,54,86],[150,44,62],[165,26,26],[190,24,24]]},
+};
+const DEF = {shape:2, prof:PRESETS.r1000.prof.map(r=>r.slice()), early:true, map:'code', mode:'auto'};
+const P = {};             // current numeric params
+let S = {};               // other state (shape, prof, early, map, mode, manual)
+
+const $ = id => document.getElementById(id);
+const fmt = (x,d=1) => (x==null||!isFinite(x)) ? '–' : x.toLocaleString('pl-PL',{minimumFractionDigits:d,maximumFractionDigits:d});
+const clamp = (x,a,b) => Math.max(a,Math.min(b,x));
+
+function buildParamUI(){
+  for(const [g,id,label,addr,unit,min,max,step,def,dec] of PARAMS){
+    const el = document.createElement('div'); el.className='prm';
+    el.innerHTML = `<div class="lbl"><span>${label}${addr?` <span class="a">(${addr})</span>`:''}</span><span class="u">${unit}</span></div>
+      <div class="ctl"><input type="range" min="${min}" max="${max}" step="${step}" aria-label="${label}"><input type="number" step="${step}" aria-label="${label} [${unit}]"></div>`;
+    $(g).appendChild(el);
+    const r = el.querySelector('input[type=range]'), n = el.querySelector('input[type=number]');
+    r.addEventListener('input',()=>{ P[id]=+r.value; n.value=(+r.value).toFixed(dec); changed(); });
+    n.addEventListener('change',()=>{ let v=parseFloat(String(n.value).replace(',','.')); if(!isFinite(v)) v=P[id];
+      if(v>+r.max) r.max=v; if(v<+r.min) r.min=v; P[id]=v; r.value=v; n.value=v.toFixed(dec); changed(); });
+    el._set = v => { if(v>+r.max) r.max=v; if(v<+r.min) r.min=v; r.value=v; n.value=(+v).toFixed(dec); };
+    PARAMS_UI[id]=el;
+  }
+}
+const PARAMS_UI = {};
+function setParam(id,v){ P[id]=v; PARAMS_UI[id]._set(v); }
+
+function segInit(id, key, cb){
+  const seg=$(id);
+  seg.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{
+    seg.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed', x===b));
+    cb(b.dataset.v);
+  }));
+}
+function segSet(id,v){ $(id).querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed', x.dataset.v==String(v))); }
+
+/* ===================== bottle profile ===================== */
+function renderProfile(){
+  const tb=$('profBody'); tb.innerHTML='';
+  S.prof.forEach((r,i)=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML = r.map((v,j)=>`<td><input type="number" step="0.5" value="${v}" data-i="${i}" data-j="${j}" aria-label="${['wysokość','szerokość','długość'][j]} punkt ${i+1}"></td>`).join('')
+      + `<td><button class="del" data-i="${i}" title="Usuń punkt" aria-label="Usuń punkt ${i+1}">×</button></td>`;
+    tb.appendChild(tr);
+  });
+  tb.querySelectorAll('input').forEach(inp=>inp.addEventListener('change',()=>{
+    const v=parseFloat(inp.value.replace(',','.')); if(!isFinite(v)) return;
+    S.prof[+inp.dataset.i][+inp.dataset.j]=v; changed(true);
+  }));
+  tb.querySelectorAll('.del').forEach(b=>b.addEventListener('click',()=>{
+    if(S.prof.length<=2) return; S.prof.splice(+b.dataset.i,1); renderProfile(); changed(true);
+  }));
+}
+function sortedProfile(){
+  const p = S.prof.filter(r=>r.every(isFinite)).map(r=>[Math.max(0,r[0]),Math.max(0.1,r[1]),Math.max(0.1,r[2])]).sort((a,b)=>a[0]-b[0]);
+  if(p.length && p[0][0]>0) p.unshift([0,p[0][1],p[0][2]]);
+  return p;
+}
+function profAt(p,h){ // linear interpolation of width/length
+  if(h<=p[0][0]) return [p[0][1],p[0][2]];
+  for(let i=1;i<p.length;i++){ if(h<=p[i][0]){ const a=p[i-1],b=p[i],f=(b[0]-a[0])>0?(h-a[0])/(b[0]-a[0]):1; return [a[1]+(b[1]-a[1])*f, a[2]+(b[2]-a[2])*f]; } }
+  const l=p[p.length-1]; return [l[1],l[2]];
+}
+function unitRing(n,segs){ const pts=[]; for(let i=0;i<segs;i++){ const t=i/segs*Math.PI*2, c=Math.cos(t), s=Math.sin(t);
+  pts.push([Math.sign(c)*Math.pow(Math.abs(c),2/n), Math.sign(s)*Math.pow(Math.abs(s),2/n)]); } return pts; }
+function areaFactor(n){ const pts=unitRing(n,2000); let a=0; for(let i=0;i<pts.length;i++){ const p=pts[i],q=pts[(i+1)%pts.length]; a+=p[0]*q[1]-q[0]*p[1]; } return Math.abs(a)/2/4; }
+
+const DH=0.25; // mm
+function buildVolumeTable(p,k){
+  const H=p[p.length-1][0]; const n=Math.max(1,Math.ceil(H/DH)); const hs=new Float64Array(n+1), vs=new Float64Array(n+1);
+  let v=0, [w0,l0]=profAt(p,0), a0=k*w0*l0;
+  for(let i=1;i<=n;i++){ const h=Math.min(H,i*DH); const [w,l]=profAt(p,h); const a=k*w*l; v+=(a+a0)/2*(h-hs[i-1]); hs[i]=h; vs[i]=v; a0=a; }
+  return {H,hs,vs,Vmax:v/1000};
+}
+function levelFromVolume(tab,Vml){ // mm, inverse of V(h)
+  const v=Vml*1000, vs=tab.vs; if(v<=0) return 0; if(v>=vs[vs.length-1]) return tab.H + (v-vs[vs.length-1])/1e9; // overflow: clamp
+  let lo=0,hi=vs.length-1; while(hi-lo>1){ const m=(lo+hi)>>1; if(vs[m]<v) lo=m; else hi=m; }
+  const f=(v-vs[lo])/(vs[hi]-vs[lo]||1); return tab.hs[lo]+(tab.hs[hi]-tab.hs[lo])*f;
+}
+
+/* ===================== flow model ===================== */
+function flowModel(){
+  const D=P.dose, f1=P.slowStart/100, f3=Math.min(P.slowEnd/100, 1-f1), r=P.slowRatio/100;
+  const Qf = D*(f1/r + (1-f1-f3) + f3/r)/P.time, Qs=Qf*r;
+  return {D,f1,f3,r,Qf,Qs,Q:V=> (V<f1*D || V>=(1-f3)*D) ? Qs : Qf};
+}
+
+/* ===================== automatic calculation ===================== */
+function autoCalc(tab, fm){
+  const dt=0.002, out={t:[],V:[],z:[]};
+  let V=0,t=0;
+  const zFollow = V => P.zBottom - levelFromVolume(tab,V) + P.offset;
+  out.t.push(0); out.V.push(0); out.z.push(Math.min(P.zStart, zFollow(0)));
+  while(V<fm.D-1e-9 && t<600){ const q=fm.Q(V); V=Math.min(fm.D, V+q*dt); t+=dt; out.t.push(t); out.V.push(V); out.z.push(Math.min(P.zStart, zFollow(V))); }
+  const T=t;
+  let is=out.z.findIndex(z=>z<P.zStart-1e-6);
+  const res={T, ideal:out, tRise:null};
+  if(is<0){ // no rise needed
+    res.noRise=true; res.b1=res.b2=res.end=P.zStart; res.s=[10,10,10]; res.initDose=Math.round(fm.D); return res;
+  }
+  is=Math.max(0,is-1); res.tRise=out.t[is];
+  // samples for fitting
+  const N=240, idx=[]; for(let i=0;i<=N;i++) idx.push(Math.round(is+(out.t.length-1-is)*i/N));
+  const ts=idx.map(i=>out.t[i]), zs=idx.map(i=>out.z[i]);
+  const maxErr=(a,b)=>{ let e=0; const ta=ts[a],tb=ts[b],za=zs[a],zb=zs[b]; for(let i=a+1;i<b;i++){ const zl=za+(zb-za)*(ts[i]-ta)/(tb-ta); const d=Math.abs(zl-zs[i]); if(d>e) e=d; } return e; };
+  // pre-compute segment errors on a coarser grid for speed
+  const G=80, gi=[]; for(let i=0;i<=G;i++) gi.push(Math.round(i*N/G));
+  const E={}; const seg=(a,b)=>{ const k=a*1000+b; if(E[k]===undefined) E[k]=maxErr(a,b); return E[k]; };
+  let best=Infinity, bi=1, bj=2; const cand=[];
+  for(let i=1;i<G-1;i++) for(let j=i+1;j<G;j++){
+    const a=gi[i], b=gi[j]; const e=Math.max(seg(0,a),seg(a,b),seg(b,N)); cand.push([e,a,b]); if(e<best-1e-9){best=e;bi=a;bj=b;}
+  }
+  // among near-optimal fits prefer the most balanced one (no tiny middle segment)
+  const tol=best*1.25+0.1; let bal=-1;
+  for(const [e,a,b] of cand){ if(e>tol) continue; const mn=Math.min(ts[a]-ts[0],ts[b]-ts[a],ts[N]-ts[b]); if(mn>bal+1e-9){bal=mn;bi=a;bj=b;best=Math.max(e,0);} }
+  res.fitErr=best;
+  const r1=x=>Math.round(x*10)/10;
+  res.b1=r1(zs[bi]); res.b2=r1(zs[bj]); res.end=r1(zs[N]);
+  const sp=(za,zb,ta,tb)=> Math.max(0.1, r1(Math.abs(za-zb)/Math.max(1e-3,tb-ta)));
+  res.s=[sp(P.zStart,res.b1,ts[0],ts[bi]), sp(res.b1,res.b2,ts[bi],ts[bj]), sp(res.b2,res.end,ts[bj],ts[N])];
+  res.tb=[ts[0],ts[bi],ts[bj],ts[N]];
+  // initial dose: volume at (tRise - delay)
+  const tTrig = res.tRise - P.dUpFirst;
+  res.trigNeg = tTrig<0;
+  const k=Math.max(0,Math.round(tTrig/dt)); res.initDose=Math.max(0,Math.floor(out.V[Math.min(k,out.V.length-1)]));
+  return res;
+}
+
+function registersFromAuto(a){
+  const R={zWait:P.zWait, zStart:P.zStart, vDown:P.vDown, vUp:P.vUp, dUpFirst:P.dUpFirst, dUpAfter:P.dUpAfter, initDose:a.initDose};
+  if(S.map==='code'){ R.p2=a.b1; R.p1=a.b2; } else { R.p1=a.b1; R.p2=a.b2; }
+  R.p3=a.end; R.v1=a.s[0]; R.v2=a.s[1]; R.v3=a.s[2];
+  return R;
+}
+
+/* ===================== PLC sequence simulation ===================== */
+const STEP_TXT = {
+  300:'Zjazd wylewek do poz. startu dozowania (%MW111, %MW112)',
+  310:'Zjazd w toku; start dozowania 50 mm przed poz. startu',
+  320:'Start dozowania (dosingModule.start)',
+  330:'Czekanie na dawkę wstępną (flowWC)',
+  340:'Opóźnienie podnoszenia po dawce wstępnej (%MW155)',
+  400:'Start podnoszenia do poz. końcowej (%MW162) z prędkością 1 (%MW150)',
+  410:'Podnoszenie, prędkość 1 (%MW150)',
+  450:'Zmiana prędkości na 2 (%MW113) po minięciu poz. %MW110',
+  460:'Podnoszenie, prędkość 2 (%MW113)',
+  500:'Zmiana prędkości na 3 (%MW161) po minięciu poz. %MW151',
+  510:'Podnoszenie, prędkość 3 (%MW161)',
+  600:'Postój w poz. końcowej (%MW162), czekanie na koniec dozowania',
+  900:'Koniec dozowania w ruchu – powrót do poz. oczekiwania (%MW114)',
+  1000:'Koniec dozowania, oś stoi',
+  1030:'Opóźnienie podnoszenia po dozowaniu (%MW152)',
+  1040:'Powrót do poz. oczekiwania (%MW109, %MW114)',
+  1200:'Koniec cyklu – nalewak w poz. oczekiwania',
+};
+const PHASES = [
+  {k:'down', name:'Zjazd do poz. startu', steps:[300,310], c:'var(--p-down)'},
+  {k:'fill0',name:'Dozowanie w poz. startu', steps:[320,330,340], c:'var(--p-fill)'},
+  {k:'up1',  name:'Podnoszenie – prędkość 1', steps:[400,410], c:'var(--p-fill2)'},
+  {k:'up2',  name:'Podnoszenie – prędkość 2', steps:[450,460], c:'var(--p-fill3)'},
+  {k:'up3',  name:'Podnoszenie – prędkość 3', steps:[500,510], c:'var(--p-fill4)'},
+  {k:'hold', name:'Postój w poz. końcowej', steps:[600], c:'var(--p-pre)'},
+  {k:'after',name:'Po dozowaniu (opóźnienie)', steps:[1000,1010,1030], c:'var(--p-drip)'},
+  {k:'ret',  name:'Powrót do oczekiwania', steps:[900,1020,1040], c:'var(--p-up)'},
+  {k:'end',  name:'Koniec cyklu', steps:[1200], c:'var(--p-end)'},
+];
+const STEP_PHASE={}; PHASES.forEach((p,i)=>p.steps.forEach(s=>STEP_PHASE[s]=i));
+
+function simulate(R, tab, fm){
+  const dt=0.001, rec=0.005, a=P.acc;
+  const ax={pos:R.zWait, vel:0, target:R.zWait, vmax:R.vDown, done:true};
+  const axStart=(tg,v)=>{ ax.target=tg; ax.vmax=v; ax.done=Math.abs(tg-ax.pos)<1e-9 && Math.abs(ax.vel)<1e-9; };
+  const axStep=()=>{
+    if(ax.done) return;
+    const d=ax.target-ax.pos, dist=Math.abs(d);
+    if(dist<1e-7){ if(Math.abs(ax.vel)<=a*dt){ ax.pos=ax.target; ax.vel=0; ax.done=true; return; } }
+    const dir=Math.sign(d)||1, vdes=dir*Math.min(ax.vmax, Math.sqrt(2*a*dist));
+    ax.vel+=clamp(vdes-ax.vel,-a*dt,a*dt);
+    const st=ax.vel*dt;
+    if(Math.sign(st)===dir && Math.abs(st)>=dist){ ax.pos=ax.target; ax.vel=0; ax.done=true; } else ax.pos+=st;
+  };
+  const startBefore = S.early && ![R.p1,R.p2,R.p3].some(p=>Math.abs(p-R.zStart)<1e-6);
+  let step=300, t=0, V=0, valve=false, dosRun=false, tClose=null, dosDone=false, timer=0, stepT=0;
+  const out={t:[],z:[],v:[],V:[],h:[],q:[],step:[],valve:[]}; let nextRec=0;
+  const events=[]; let tValve=null;
+  const go=s=>{ if(s!==step){ step=s; stepT=t; events.push([t,s]); } };
+  events.push([0,300]);
+  const startDosing=()=>{ if(!dosRun){ dosRun=true; valve=true; tValve=t; } };
+  let guard=0;
+  while(guard++<400000){
+    // --- step chain (one PLC scan) ---
+    const flowWC = dosRun && V>R.initDose && V<fm.D;
+    switch(step){
+      case 300: axStart(R.zStart,R.vDown); go(310); break;
+      case 310: if(ax.pos>R.zStart-50 && !dosRun && startBefore) startDosing();
+                if(ax.done) go(320); break;
+      case 320: startDosing(); go(330); break;
+      case 330: if(flowWC) go(340); else if(dosDone) go(1000); break;
+      case 340: if(t-stepT>=R.dUpFirst-1e-9) go(400); break;
+      case 400: axStart(R.p3,R.v1); go(410); break;
+      case 410: if(dosDone) go(900); else if(ax.pos<=R.p2) go(450); else if(ax.pos<=R.p1) go(500); else if(ax.done) go(600); break;
+      case 450: ax.target=R.p3; ax.vmax=R.v2; go(460); break;
+      case 460: if(dosDone) go(900); else if(ax.done) go(600); else if(ax.pos<=R.p1) go(500); break;
+      case 500: ax.target=R.p3; ax.vmax=R.v3; go(510); break;
+      case 510: if(dosDone) go(900); else if(ax.done) go(600); break;
+      case 600: if(dosDone) go(1000); break;
+      case 900: ax.target=R.zWait; ax.vmax=R.vUp; ax.done=false; go(1040); break;
+      case 1000: ax.vel=0; ax.done=true; go(R.dUpAfter>0?1030:1020); break;
+      case 1020: axStart(R.zWait,R.vUp); go(1040); break;
+      case 1030: if(t-stepT>=R.dUpAfter-1e-9){ axStart(R.zWait,R.vUp); go(1040);} break;
+      case 1040: if(ax.done) go(1200); break;
+    }
+    // --- process ---
+    axStep();
+    let q=0;
+    if(valve){ q=fm.Q(V); V+=q*dt; if(V>=fm.D){ V=fm.D; valve=false; tClose=t+dt; } }
+    if(tClose!==null && !dosDone && t+dt-tClose>=P.dCorr-1e-9) dosDone=true;
+    t+=dt;
+    if(t>=nextRec-1e-9 || step===1200){
+      out.t.push(t); out.z.push(ax.pos); out.v.push(ax.vel); out.V.push(V); out.h.push(levelFromVolume(tab,V)); out.q.push(q); out.step.push(step); out.valve.push(valve?1:0);
+      nextRec+=rec;
+    }
+    if(step===1200) break;
+    if(t>300){ out.timeout=true; break; }
+  }
+  out.events=events; out.tValve=tValve; out.tClose=tClose; out.T=t; out.startBefore=startBefore;
+  return out;
+}
+
+/* ===================== analysis ===================== */
+let model=null;
+function compute(){
+  const p=sortedProfile(); const k=areaFactor(S.shape);
+  const tab=buildVolumeTable(p,k); const fm=flowModel();
+  const auto=autoCalc(tab,fm);
+  if(S.mode==='auto' || !S.manual){ S.manual=registersFromAuto(auto); }
+  const R = S.mode==='auto' ? registersFromAuto(auto) : Object.assign({}, S.manual, {zWait:P.zWait, zStart:P.zStart, vDown:P.vDown, vUp:P.vUp, dUpFirst:P.dUpFirst, dUpAfter:P.dUpAfter});
+  if(S.mode==='auto') S.manual=Object.assign({},R);
+  const sim=simulate(R,tab,fm);
+  // ideal following z and deviation
+  const n=sim.t.length, ideal=new Array(n), imm=new Array(n);
+  let maxDev=0, maxDevT=null, minImm=Infinity, maxImm=-Infinity, following=false;
+  for(let i=0;i<n;i++){
+    const zs=P.zBottom-sim.h[i];
+    imm[i]= sim.valve[i] ? sim.z[i]-zs : null;
+    ideal[i]= (sim.t[i]>=sim.tValve && (sim.tClose===null || sim.t[i]<=sim.tClose)) ? Math.min(P.zStart, zs+P.offset) : null;
+    if(sim.valve[i]){
+      if(ideal[i]!==null && ideal[i] < P.zStart-1e-6) following=true;
+      if(following){ const d=Math.abs(imm[i]-P.offset); if(d>maxDev){maxDev=d; maxDevT=sim.t[i];}
+        if(imm[i]<minImm) minImm=imm[i]; if(imm[i]>maxImm) maxImm=imm[i]; }
+    }
+  }
+  model={p,k,tab,fm,auto,R,sim,ideal,imm,maxDev,maxDevT,minImm,maxImm,following};
+}
+
+/* ===================== UI: results ===================== */
+function renderResults(){
+  const m=model, R=m.R, sim=m.sim, tab=m.tab;
+  $('kArea').textContent=fmt(m.k,4);
+  $('profInfo').textContent=`pojemność ${fmt(tab.Vmax,0)} ml · wysokość ${fmt(tab.H,1)} mm`;
+  // KPIs
+  $('kDev').innerHTML = m.following ? `${fmt(m.maxDev,1)}<small>mm</small>` : '–';
+  $('kDevS').textContent = m.following ? `zanurzenie ${fmt(m.minImm,1)}…${fmt(m.maxImm,1)} mm (zadane ${fmt(P.offset,1)} mm)` : 'lustro nie dochodzi do nalewaka – brak podnoszenia w trakcie';
+  const tEnd = sim.T;
+  $('kCycle').innerHTML=`${fmt(tEnd,2)}<small>s</small>`;
+  $('kCycleS').textContent=`dozowanie ${fmt((sim.tClose??0)-(sim.tValve??0),2)} s · od zjazdu do poz. oczekiwania`;
+  $('kFlow').innerHTML=`${fmt(m.fm.D/P.time,1)}<small>ml/s</small>`;
+  $('kFlowS').textContent=`średni · szybka ${fmt(m.fm.Qf,1)} / wolna ${fmt(m.fm.Qs,1)} ml/s`;
+  const hEnd=levelFromVolume(tab,Math.min(P.dose,tab.Vmax));
+  $('kLevel').innerHTML=`${fmt(hEnd,1)}<small>mm</small>`;
+  $('kLevelS').textContent=`${fmt(P.dose/tab.Vmax*100,1)} % pojemności · ${fmt(tab.H-hEnd,1)} mm pod wylotem`;
+
+  // PLC table
+  const manual=S.mode==='manual';
+  const rows=[
+    ['zWait','%MW109','wMB_NozzleMinPos','Pozycja oczekiwania (poz. 4)','mm',10,false],
+    ['zStart','%MW111','wMB_NozzleMaxPos','Pozycja rozpoczęcia dozowania (poz. 1)','mm',10,false],
+    ['p1','%MW151','wMB_NozzleMiddlePos1','Pozycja pośrednia 1 (InCycle1)','mm',10,true],
+    ['p2','%MW110','wMB_NozzleMiddlePos2','Pozycja pośrednia 2 (InCycle2)','mm',10,true],
+    ['p3','%MW162','wMB_NozzleMiddlePos3','Pozycja końcowa dozowania (InCycle3)','mm',10,true],
+    ['vDown','%MW112','wMB_NozzleSpeed_Down','Prędkość zjazdu','mm/s',10,false],
+    ['v1','%MW150','wMB_NozzleSpeedMainDose1','Prędkość podnoszenia 1 (od poz. startu)','mm/s',10,true],
+    ['v2','%MW113','wMB_NozzleSpeedMainDose2','Prędkość podnoszenia 2 (od %MW110)','mm/s',10,true],
+    ['v3','%MW161','wMB_NozzleSpeedMainDose3','Prędkość podnoszenia 3 (od %MW151)','mm/s',10,true],
+    ['vUp','%MW114','wMB_NozzleSpeed_Up','Prędkość powrotu po cyklu','mm/s',10,false],
+    ['dUpFirst','%MW155','wMB_OpPodnWylewekPrzedCyklem','Opóźnienie podnoszenia po dawce wstępnej','s',100,false],
+    ['dUpAfter','%MW152','wMB_OpPodnWylewek','Opóźnienie podnoszenia po dozowaniu','s',100,false],
+    ['initDose','DOS 400103','wMB_Plc_InitialDose','Dawka wstępna (próg startu podnoszenia)','ml',1,true],
+  ];
+  const dec=u=>u==='s'?2:(u==='ml'?0:1);
+  let h='<thead><tr><th>Adres</th><th>Zmienna</th><th>Parametr</th><th class="n">Wartość</th><th>Jedn.</th><th class="n">Rejestr</th></tr></thead><tbody>';
+  for(const [key,addr,vn,label,unit,scale,calc] of rows){
+    const v=R[key];
+    const cell = (manual && calc) ? `<input type="number" step="${unit==='ml'?1:0.1}" value="${(+v).toFixed(dec(unit))}" data-k="${key}" aria-label="${label}">`
+                                  : fmt(v,dec(unit));
+    h+=`<tr${calc?' class="cur"':''}><td class="mono">${addr}</td><td class="mono">${vn}</td><td>${label}${calc&&!manual?' <span class="auto">· auto</span>':''}${calc&&manual?' <span class="auto">· ręcznie</span>':''}</td><td class="n">${cell}</td><td>${unit}</td><td class="n">${Math.round(v*scale)}</td></tr>`;
+  }
+  $('plcTable').innerHTML=h+'</tbody>';
+  $('plcTable').querySelectorAll('input').forEach(inp=>inp.addEventListener('change',()=>{
+    const v=parseFloat(inp.value.replace(',','.')); if(!isFinite(v)) return; S.manual[inp.dataset.k]=v; changed();
+  }));
+  const a=m.auto;
+  $('plcNote').innerHTML = a.noRise ? 'Lustro nie dochodzi do końca nalewaka w trakcie dozowania – pozycje pośrednie i końcowa równe pozycji startu.' :
+    `Tor idealny: oderwanie od poz. startu ${fmt(a.tRise,2)} s po otwarciu zaworu, koniec dozowania ${fmt(a.T,2)} s. Aproksymacja 3 odcinkami: maks. błąd ${fmt(a.fitErr,2)} mm (bez dynamiki osi). Kolumna „Rejestr”: wartość całkowita w 0,1 mm, 0,1 mm/s, 0,01 s, ml.`;
+
+  // warnings
+  const W=[];
+  const neckTopAxis=P.zBottom-tab.H; // axis coordinate where tip is at bottle mouth
+  if(P.dose>tab.Vmax) W.push(`Doza ${fmt(P.dose,0)} ml przekracza pojemność butelki ${fmt(tab.Vmax,0)} ml – przelanie.`);
+  if(P.zStart>P.zBottom) W.push(`Pozycja startu ${fmt(P.zStart,1)} mm jest poniżej dna (${fmt(P.zBottom,1)} mm) – kolizja z dnem.`);
+  if(P.zStart<neckTopAxis) W.push(`Pozycja startu ${fmt(P.zStart,1)} mm: koniec nalewaka nad wylotem butelki (wylot w poz. ${fmt(neckTopAxis,1)} mm).`);
+  if(P.zWait>neckTopAxis-5) W.push(`Pozycja oczekiwania ${fmt(P.zWait,1)} mm: koniec nalewaka tylko ${fmt(neckTopAxis-P.zWait,1)} mm nad wylotem (wylot w poz. ${fmt(neckTopAxis,1)} mm) – ryzyko kolizji przy transporcie butelek.`);
+  if(P.zWait>P.zStart) W.push('Pozycja oczekiwania jest niżej niż pozycja startu dozowania.');
+  if(R.p3<neckTopAxis) W.push(`Pozycja końcowa ${fmt(R.p3,1)} mm: koniec nalewaka wychodzi z butelki przed końcem dozowania (wylot w poz. ${fmt(neckTopAxis,1)} mm).`);
+  const minNeck = Math.min(...m.p.slice(-2).map(r=>Math.min(r[1],r[2])));
+  if(P.dNozzle>=minNeck) W.push(`Nalewak Ø${fmt(P.dNozzle,1)} mm nie mieści się w szyjce (${fmt(minNeck,1)} mm).`);
+  const carriageMinY = P.zBottom-P.zStart+P.lNozzle;
+  if(carriageMinY<tab.H) W.push(`Długość nalewaka ${fmt(P.lNozzle,0)} mm za mała: w poz. startu wózek jest ${fmt(tab.H-carriageMinY,1)} mm poniżej wylotu butelki.`);
+  if(m.following && m.maxDev>5) W.push(`Odchyłka od zadanej pozycji względem lustra dochodzi do ${fmt(m.maxDev,1)} mm (${fmt(m.maxDevT,2)} s).`);
+  if(m.following && m.minImm<0 && P.offset>=0) W.push(`Koniec nalewaka wychodzi nad lustro (do ${fmt(-m.minImm,1)} mm) w trakcie podążania – ryzyko pienienia.`);
+  if(P.offset>0 && m.maxImm>P.offset+10) W.push(`Zanurzenie dochodzi do ${fmt(m.maxImm,1)} mm.`);
+  if(a.trigNeg) W.push(`Opóźnienie %MW155 = ${fmt(P.dUpFirst,2)} s jest dłuższe niż czas do oderwania od poz. startu (${fmt(a.tRise,2)} s) – podnoszenie startuje za późno.`);
+  if(sim.timeout) W.push('Symulacja przerwana po 300 s – sekwencja nie dochodzi do końca (sprawdź nastawy).');
+  // speed 2 skipped
+  const used=new Set(sim.events.map(e=>e[1]));
+  if(!m.auto.noRise && !used.has(450) && Math.abs(R.p1-R.p2)>0.05 && used.has(400)) W.push('Prędkość 2 (%MW113) nie jest używana: krok 410 trafia najpierw na %MW151 (poz. 1) i przechodzi od razu do prędkości 3. W kodzie CL100 %MW110 musi leżeć niżej (większa wartość) niż %MW151.');
+  if(R.initDose>=P.dose) W.push('Dawka wstępna ≥ dozie – flowWC nie wystąpi, nalewak nie podniesie się w trakcie dozowania.');
+  if(sim.tValve===null) W.push('Dozowanie nie wystartowało.');
+  $('warns').innerHTML = W.length ? W.map(w=>`<li>${w}</li>`).join('') : '<li class="ok">Brak ostrzeżeń.</li>';
+
+  // map note
+  $('mapNote').innerHTML = S.map==='code'
+    ? 'Kod CL100 (krok 410) sprawdza najpierw %MW110, potem %MW151. Pierwszy punkt załamania trafia więc do %MW110 (poz. 2), drugi do %MW151 (poz. 1): kolejność prędkości %MW150 → %MW113 → %MW161.'
+    : 'Pierwszy punkt załamania w %MW151, drugi w %MW110. Przy obecnym kodzie CL100 prędkość %MW113 zostanie pominięta (patrz ostrzeżenia).';
+
+  renderPhases(); renderCharts(); renderProfileCharts();
+}
+
+function renderPhases(){
+  const sim=model.sim, T=sim.T, ev=sim.events;
+  const dur=new Array(PHASES.length).fill(0);
+  let html='';
+  for(let i=0;i<ev.length;i++){
+    const t0=ev[i][0], t1=i+1<ev.length?ev[i+1][0]:T, pi=STEP_PHASE[ev[i][1]]??0; dur[pi]+=t1-t0;
+  }
+  // merge consecutive segments of same phase
+  const segs=[]; for(let i=0;i<ev.length;i++){ const t0=ev[i][0], t1=i+1<ev.length?ev[i+1][0]:T, pi=STEP_PHASE[ev[i][1]]??0;
+    if(segs.length && segs[segs.length-1].pi===pi) segs[segs.length-1].t1=t1; else segs.push({pi,t0,t1}); }
+  for(const s of segs){ if(s.t1-s.t0<=0) continue; const ph=PHASES[s.pi];
+    html+=`<div style="width:${(s.t1-s.t0)/T*100}%;background:${ph.c}" title="${ph.name}: ${fmt(s.t1-s.t0,2)} s"></div>`; }
+  $('phaseBar').innerHTML=html+'<span class="pc" id="phaseCur"></span>';
+  $('phaseLegend').innerHTML=PHASES.map((p,i)=> dur[i]>0.005 ? `<span><i style="background:${p.c}"></i>${p.name}<b>${fmt(dur[i],2)} s</b></span>`:'').join('');
+}
+
+/* ===================== charts (inline SVG) ===================== */
+const CH={};
+function niceTicks(a,b,n=4){ const span=b-a||1, raw=span/n, mag=Math.pow(10,Math.floor(Math.log10(raw))); const st=[1,2,2.5,5,10].map(x=>x*mag).find(x=>x>=raw)||mag*10;
+  const out=[]; for(let v=Math.ceil(a/st)*st; v<=b+1e-9; v+=st) out.push(+v.toFixed(10)); return out; }
+function chart(id, o){
+  const svg=$(id), vb=svg.viewBox.baseVal, W=vb.width, H=vb.height, L=50, Rm=12, T=10, B=24;
+  const x0=o.xMin??0, x1=o.xMax, y0=o.yMin, y1=o.yMax;
+  const X=x=>L+(x-x0)/(x1-x0||1)*(W-L-Rm);
+  const Y=y=> o.invert ? T+(y-y0)/(y1-y0||1)*(H-T-B) : H-B-(y-y0)/(y1-y0||1)*(H-T-B);
+  let s=`<rect class="frame" x="${L}" y="${T}" width="${W-L-Rm}" height="${H-T-B}"/>`;
+  for(const v of niceTicks(y0,y1,4)){ s+=`<line class="grid" x1="${L}" x2="${W-Rm}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${L-5}" y="${Y(v)+3.5}" text-anchor="end">${fmt(v,Math.abs(y1-y0)<10?1:0)}</text>`; }
+  for(const v of niceTicks(x0,x1,6)){ s+=`<text x="${X(v)}" y="${H-8}" text-anchor="middle">${fmt(v,v%1?1:0)}</text>`; }
+  s+=`<text x="${W-Rm}" y="${H-8}" text-anchor="end">${o.xLabel||'s'}</text><text x="${L+4}" y="${T+11}">${o.yLabel||''}</text>`;
+  for(const hl of (o.hlines||[])){ if(hl.y<Math.min(y0,y1)||hl.y>Math.max(y0,y1)) continue;
+    s+=`<line class="hl" x1="${L}" x2="${W-Rm}" y1="${Y(hl.y)}" y2="${Y(hl.y)}" style="${hl.c?`stroke:${hl.c}`:''}"><title>${hl.label}: ${fmt(hl.y,1)}</title></line><text x="${W-Rm-3}" y="${Y(hl.y)-3}" text-anchor="end" style="${hl.c?`fill:${hl.c}`:''}">${hl.label}</text>`; }
+  for(const vl of (o.vlines||[])){ s+=`<line x1="${X(vl.x)}" x2="${X(vl.x)}" y1="${T}" y2="${H-B}" stroke="var(--teal)" stroke-width="1"><title>${vl.label}: ${fmt(vl.x,2)} s</title></line><text x="${X(vl.x)+3}" y="${T+22}" style="fill:var(--teal)">${vl.label}</text>`; }
+  for(const se of o.series){
+    let d='', pen=false;
+    for(let i=0;i<se.x.length;i++){ const yv=se.y[i]; if(yv==null||!isFinite(yv)){pen=false;continue;}
+      d+=(pen?'L':'M')+X(se.x[i]).toFixed(1)+','+Y(clamp(yv,Math.min(y0,y1),Math.max(y0,y1))).toFixed(1); pen=true; }
+    s+=`<path class="${se.cls}" d="${d}"><title>${se.name||''}</title></path>`;
+  }
+  s+=`<line class="cursor" id="${id}-cur" x1="${L}" x2="${L}" y1="${T}" y2="${H-B}"/>`;
+  svg.innerHTML=s; CH[id]={X};
+}
+function decimate(arr,step){ const o=[]; for(let i=0;i<arr.length;i+=step) o.push(arr[i]); if((arr.length-1)%step) o.push(arr[arr.length-1]); return o; }
+function renderCharts(){
+  const m=model, sim=m.sim, R=m.R, st=2;
+  const t=decimate(sim.t,st), z=decimate(sim.z,st), id=decimate(m.ideal,st), surf=decimate(sim.h,st).map(h=>P.zBottom-h);
+  const neck=P.zBottom-m.tab.H;
+  const zmin=Math.min(R.zWait,neck)-10, zmax=P.zBottom+10;
+  const vl=[]; if(sim.tValve!=null) vl.push({x:sim.tValve,label:'zawór otw.'}); if(sim.tClose!=null) vl.push({x:sim.tClose,label:'zamkn.'});
+  chart('chPos',{xMax:sim.T,yMin:zmin,yMax:zmax,invert:true,yLabel:'poz. osi [mm]',vlines:vl,
+    hlines:[{y:P.zBottom,label:'dno'},{y:neck,label:'wylot'},{y:R.zStart,label:'start %MW111'},{y:R.p3,label:'koniec %MW162',c:'var(--accent)'},{y:R.zWait,label:'oczek. %MW109'}],
+    series:[{x:t,y:surf.map((v,i)=>v),cls:'teal',name:'lustro'},{x:t,y:id,cls:'ref',name:'tor idealny'},{x:t,y:z,cls:'main',name:'koniec nalewaka'}]});
+  const imm=decimate(m.imm,st), tgt=imm.map(v=>v==null?null:P.offset);
+  const iv=imm.filter(v=>v!=null); const ilo=Math.min(P.offset-10,...iv), ihi=Math.max(P.offset+10,...iv);
+  const ilo2=Math.max(ilo,-80);
+  chart('chImm',{xMax:sim.T,yMin:ilo2,yMax:ihi,yLabel:'zanurzenie [mm]',vlines:vl,hlines:[{y:0,label:'lustro'}],
+    series:[{x:t,y:tgt,cls:'ref',name:'zadane'},{x:t,y:imm,cls:'main',name:'zanurzenie'}]});
+  const q=decimate(sim.q,st);
+  chart('chFlow',{xMax:sim.T,yMin:0,yMax:Math.max(1,m.fm.Qf)*1.15,yLabel:'Q [ml/s]',vlines:vl,series:[{x:t,y:q,cls:'main',name:'przepływ'}]});
+  const v=decimate(sim.v,st).map(x=>-x);
+  const vmax=Math.max(10,...v.map(Math.abs));
+  chart('chVel',{xMax:sim.T,yMin:-vmax*1.1,yMax:vmax*1.1,yLabel:'v [mm/s] (+ w górę)',hlines:[{y:0,label:''},{y:R.v1,label:'v1'},{y:R.v2,label:'v2'},{y:R.v3,label:'v3'}],series:[{x:t,y:v,cls:'main',name:'prędkość'}]});
+}
+function renderProfileCharts(){
+  const m=model, p=m.p, H=m.tab.H, wmax=Math.max(...p.map(r=>Math.max(r[1],r[2])));
+  // profile: width (left half) and length (right half) vs height
+  const svg=$('chProf'), W=640, Hh=260, cx=W/2, T=12, B=24, sc=Math.min((Hh-T-B)/H, (W/2-60)/(wmax/2+5));
+  const Y=h=>Hh-B-h*sc;
+  let s=`<line class="grid" x1="${cx}" x2="${cx}" y1="${T}" y2="${Hh-B}"/>`;
+  const pathW='M'+p.map(r=>`${cx-r[1]/2*sc},${Y(r[0])}`).join('L')+'L'+[...p].reverse().map(r=>`${cx},${Y(r[0])}`).join('L')+'Z';
+  const pathL='M'+p.map(r=>`${cx+r[2]/2*sc},${Y(r[0])}`).join('L')+'L'+[...p].reverse().map(r=>`${cx},${Y(r[0])}`).join('L')+'Z';
+  const hEnd=levelFromVolume(m.tab,Math.min(P.dose,m.tab.Vmax));
+  s+=`<path d="${pathW}" fill="#eef1f4" stroke="#6b6e76" stroke-width="1.2"/><path d="${pathL}" fill="#eef1f4" stroke="#6b6e76" stroke-width="1.2"/>`;
+  const [we,le]=profAt(p,hEnd);
+  s+=`<line x1="${cx-we/2*sc}" x2="${cx+le/2*sc}" y1="${Y(hEnd)}" y2="${Y(hEnd)}" stroke="var(--teal)" stroke-width="2"><title>Poziom końcowy ${fmt(hEnd,1)} mm</title></line>`;
+  for(const r of p) s+=`<circle cx="${cx-r[1]/2*sc}" cy="${Y(r[0])}" r="2.5" fill="var(--accent)"><title>h ${fmt(r[0],1)} mm · szer. ${fmt(r[1],1)} mm</title></circle><circle cx="${cx+r[2]/2*sc}" cy="${Y(r[0])}" r="2.5" fill="var(--accent)"><title>h ${fmt(r[0],1)} mm · dł. ${fmt(r[2],1)} mm</title></circle>`;
+  for(const v of niceTicks(0,H,4)) s+=`<text x="40" y="${Y(v)+3.5}" text-anchor="end">${fmt(v,0)}</text><line class="grid" x1="44" x2="50" y1="${Y(v)}" y2="${Y(v)}"/>`;
+  s+=`<text x="${cx-8}" y="${Hh-6}" text-anchor="end">← szerokość</text><text x="${cx+8}" y="${Hh-6}">długość →</text><text x="44" y="${T+4}">h [mm]</text>`;
+  s+=`<text x="${cx+le/2*sc+6}" y="${Y(hEnd)+4}" style="fill:var(--teal)">lustro ${fmt(hEnd,1)} mm</text>`;
+  svg.innerHTML=s;
+  // V(h)
+  const hs=[],vs=[]; for(let i=0;i<m.tab.hs.length;i+=8){ hs.push(m.tab.hs[i]); vs.push(m.tab.vs[i]/1000); }
+  hs.push(H); vs.push(m.tab.Vmax);
+  chart('chVolH',{xMin:0,xMax:H,yMin:0,yMax:m.tab.Vmax*1.05,xLabel:'h [mm]',yLabel:'V [ml]',
+    hlines:[{y:P.dose,label:`doza ${fmt(P.dose,0)} ml`,c:'var(--accent)'}],series:[{x:hs,y:vs,cls:'teal',name:'V(h)'}]});
+  $('chVolH-cur').style.display='none';
+}
+
+/* ===================== 3D scene ===================== */
+let renderer, scene, camera, controls, G={};
+const SEGS=64;
+function init3D(){
+  const host=$('scene');
+  renderer=new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(2,window.devicePixelRatio||1));
+  renderer.localClippingEnabled=true;
+  host.insertBefore(renderer.domElement, host.firstChild);
+  scene=new THREE.Scene(); scene.background=new THREE.Color(0xf1f1f3);
+  camera=new THREE.PerspectiveCamera(35,1,1,20000);
+  controls=new THREE.OrbitControls(camera, renderer.domElement); controls.enableDamping=true;
+  scene.add(new THREE.HemisphereLight(0xffffff,0xb8bac2,0.85));
+  const d1=new THREE.DirectionalLight(0xffffff,0.65); d1.position.set(400,900,600); scene.add(d1);
+  const d2=new THREE.DirectionalLight(0xffffff,0.3); d2.position.set(-600,300,-400); scene.add(d2);
+  G.grid=new THREE.GridHelper(1200,24,0xd2d3d8,0xe2e3e7); scene.add(G.grid);
+  // conveyor plate
+  G.plate=new THREE.Mesh(new THREE.BoxGeometry(320,8,200), new THREE.MeshStandardMaterial({color:0xc9cbd1,metalness:.25,roughness:.55,flatShading:true}));
+  G.plate.position.y=-4; scene.add(G.plate);
+  // materials
+  G.mGlass=new THREE.MeshStandardMaterial({color:0xcfe0e8,metalness:0.1,roughness:0.15,transparent:true,opacity:0.32,side:THREE.DoubleSide,depthWrite:false});
+  G.clipLiquid=new THREE.Plane(new THREE.Vector3(0,-1,0),0);
+  G.clipCut=new THREE.Plane(new THREE.Vector3(0,0,-1),0);
+  G.mLiquid=new THREE.MeshStandardMaterial({color:0x1fa5b0,metalness:0.05,roughness:0.35,transparent:true,opacity:0.82,side:THREE.DoubleSide,clippingPlanes:[G.clipLiquid]});
+  G.mCap=new THREE.MeshStandardMaterial({color:0x2bb6c1,metalness:0.05,roughness:0.3,transparent:true,opacity:0.85,side:THREE.DoubleSide});
+  G.mMove=new THREE.MeshStandardMaterial({color:0x8a2a5e,metalness:.25,roughness:.55,flatShading:true});
+  G.mSteel=new THREE.MeshStandardMaterial({color:0xb9bcc4,metalness:.45,roughness:.4});
+  G.mFrame=new THREE.MeshStandardMaterial({color:0x8d9099,metalness:.25,roughness:.55,flatShading:true});
+  G.mStream=new THREE.MeshStandardMaterial({color:0x1fa5b0,transparent:true,opacity:0.7});
+  // nozzle group
+  G.nozzle=new THREE.Group(); scene.add(G.nozzle);
+  G.stream=new THREE.Mesh(new THREE.CylinderGeometry(1,1,1,16).translate(0,-0.5,0), G.mStream); scene.add(G.stream);
+  G.markers=new THREE.Group(); scene.add(G.markers);
+  const ro=new ResizeObserver(resize3D); ro.observe(host); resize3D();
+  setView('iso');
+  renderer.setAnimationLoop(loop);
+}
+function resize3D(){ const host=$('scene'); const w=host.clientWidth, h=host.clientHeight; renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix(); }
+
+function shellGeometry(levels, ring, closeBottom){
+  const pos=[], idx=[], n=ring.length;
+  for(const L of levels) for(const [x,z] of ring) pos.push(x*L.w/2, L.y, z*L.l/2);
+  for(let j=0;j<levels.length-1;j++) for(let i=0;i<n;i++){
+    const a=j*n+i, b=j*n+(i+1)%n, c=(j+1)*n+i, d=(j+1)*n+(i+1)%n; idx.push(a,c,b, b,c,d);
+  }
+  if(closeBottom){ const ci=pos.length/3; pos.push(0,levels[0].y,0); for(let i=0;i<n;i++) idx.push(ci,i,(i+1)%n); }
+  const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+function makeLabel(text,color){
+  const c=document.createElement('canvas'), ctx=c.getContext('2d'); const fs=40; ctx.font=`600 ${fs}px JetBrains Mono, monospace`;
+  const w=Math.ceil(ctx.measureText(text).width)+16; c.width=w; c.height=fs+16; ctx.font=`600 ${fs}px JetBrains Mono, monospace`;
+  ctx.fillStyle='rgba(255,255,255,.85)'; ctx.fillRect(0,0,w,c.height); ctx.fillStyle=color; ctx.textBaseline='middle'; ctx.fillText(text,8,c.height/2+2);
+  const tex=new THREE.CanvasTexture(c); tex.minFilter=THREE.LinearFilter;
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,depthTest:false,transparent:true})); const s=0.42; sp.scale.set(w*s,c.height*s,1); sp.center.set(0,0.5); sp.renderOrder=10; return sp;
+}
+let lastGeoKey='';
+function rebuild3D(){
+  const m=model, p=m.p, H=m.tab.H, wall=1.6;
+  const key=JSON.stringify([p,S.shape,P.dNozzle,P.lNozzle,P.zBottom,m.R.zWait,m.R.zStart,m.R.p1,m.R.p2,m.R.p3,S.cut]);
+  if(key===lastGeoKey) return; lastGeoKey=key;
+  ['bottle','liquid','cap','rail','arm','railCap'].forEach(k=>{ if(G[k]){ scene.remove(G[k]); G[k].geometry?.dispose(); } });
+  const ring=unitRing(S.shape,SEGS);
+  const hs=new Set(p.map(r=>r[0])); for(let h=0;h<=H;h+=2) hs.add(h); const harr=[...hs].sort((a,b)=>a-b);
+  const lv=harr.map(h=>{ const [w,l]=profAt(p,h); return {y:h,w,l}; });
+  const lvOuter=[{y:-wall,w:lv[0].w+2*wall,l:lv[0].l+2*wall}, ...lv.map(L=>({y:L.y,w:L.w+2*wall,l:L.l+2*wall}))];
+  G.mGlass.clippingPlanes = S.cut ? [G.clipCut] : [];
+  G.mLiquid.clippingPlanes = S.cut ? [G.clipLiquid, G.clipCut] : [G.clipLiquid];
+  G.mCap.clippingPlanes = S.cut ? [G.clipCut] : [];
+  G.mGlass.needsUpdate=G.mLiquid.needsUpdate=G.mCap.needsUpdate=true;
+  G.bottle=new THREE.Mesh(shellGeometry(lvOuter,ring,true),G.mGlass); G.bottle.renderOrder=3; scene.add(G.bottle);
+  G.liquid=new THREE.Mesh(shellGeometry(lv,ring,true),G.mLiquid); G.liquid.renderOrder=2; scene.add(G.liquid);
+  const shp=new THREE.Shape(ring.map(([x,z])=>new THREE.Vector2(x,z)));
+  const cg=new THREE.ShapeGeometry(shp); cg.rotateX(Math.PI/2); // (x,y)->(x,0,y)
+  G.cap=new THREE.Mesh(cg,G.mCap); G.cap.renderOrder=2; scene.add(G.cap);
+  // nozzle
+  G.nozzle.clear();
+  const r=P.dNozzle/2, Ln=P.lNozzle;
+  const tube=new THREE.Mesh(new THREE.CylinderGeometry(r,r,Ln,28).translate(0,Ln/2,0),G.mSteel); G.nozzle.add(tube);
+  const tip=new THREE.Mesh(new THREE.CylinderGeometry(r*0.75,r,4,28).translate(0,2,0),G.mMove); G.nozzle.add(tip);
+  const lmax=Math.max(...p.map(q=>q[2])); const railZ=-(lmax/2+70);
+  const carriage=new THREE.Mesh(new THREE.BoxGeometry(Math.max(40,r*4),40,Math.max(40,r*4)).translate(0,Ln+20,0),G.mMove); G.nozzle.add(carriage);
+  const arm=new THREE.Mesh(new THREE.BoxGeometry(30,24,-railZ).translate(0,Ln+20,railZ/2),G.mMove); G.nozzle.add(arm);
+  const slide=new THREE.Mesh(new THREE.BoxGeometry(60,70,24).translate(0,Ln+20,railZ+14),G.mMove); G.nozzle.add(slide);
+  // rail (fixed)
+  const railTop=P.zBottom+Ln+90;
+  G.rail=new THREE.Mesh(new THREE.BoxGeometry(44,railTop,30).translate(0,railTop/2,railZ-12),G.mFrame); scene.add(G.rail);
+  // position markers on the rail (tip heights)
+  G.markers.clear();
+  const mk=[[m.R.zWait,'oczek. %MW109','#6b6e76'],[m.R.zStart,'start %MW111','#3d4048'],[m.R.p1,'poz. %MW151','#6b6e76'],[m.R.p2,'poz. %MW110','#6b6e76'],[m.R.p3,'koniec %MW162','#e5007d']];
+  const bw=Math.max(...p.map(q=>q[1]));
+  mk.sort((a,b)=>b[0]-a[0]); let lastLabY=-1e9;
+  for(const [z,lab,col] of mk){
+    const y=P.zBottom-z; const ly=Math.max(y,lastLabY+16); lastLabY=ly;
+    const ln=new THREE.Mesh(new THREE.BoxGeometry(14,1.2,1.2),new THREE.MeshBasicMaterial({color:col}));
+    ln.position.set(bw/2+28,y,0); G.markers.add(ln);
+    const sp=makeLabel(`${lab}  ${fmt(z,1)}`,col); sp.position.set(bw/2+38,ly,0); G.markers.add(sp);
+  }
+  G.H=H; G.p=p;
+}
+function update3D(i){
+  const m=model, sim=m.sim; if(!sim||!G.bottle) return;
+  const z=sim.z[i], h=sim.h[i];
+  const tipY=P.zBottom-z;
+  G.nozzle.position.y=tipY;
+  G.clipLiquid.constant=Math.min(h,G.H);
+  const hv=Math.min(h,G.H);
+  if(hv>0.05){ const [w,l]=profAt(G.p,hv); G.cap.visible=true; G.cap.position.y=hv; G.cap.scale.set(w/2,1,l/2); } else G.cap.visible=false;
+  G.liquid.visible=hv>0.05;
+  if(sim.valve[i] && tipY>hv){ G.stream.visible=true; G.stream.position.y=tipY; const rr=P.dNozzle*0.3; G.stream.scale.set(rr,tipY-hv,rr); } else G.stream.visible=false;
+}
+function setView(v){
+  const top=(P.zBottom||420)+(P.lNozzle||300)+90, cy=top*0.34, D=Math.max(500,top*1.3);
+  controls.target.set(0,cy,0);
+  if(v==='front') camera.position.set(0,cy,D);
+  else if(v==='side') camera.position.set(D,cy,0);
+  else camera.position.set(D*0.62,cy+D*0.3,D*0.75);
+  controls.update();
+}
+
+/* ===================== animation ===================== */
+let simT=0, playing=false, lastTs=null;
+function idxAt(t){ const s=model.sim; const i=Math.round(t/0.005); return clamp(i,0,s.t.length-1); }
+function loop(ts){
+  if(playing && model){ if(lastTs!=null){ simT+=(ts-lastTs)/1000*(+$('selSpeed').value); if(simT>=model.sim.T){ simT=model.sim.T; playing=false; updPlayBtn(); } } lastTs=ts; } else lastTs=null;
+  if(model) showAt(simT);
+  controls.update(); renderer.render(scene,camera);
+}
+let lastShown=-1;
+function showAt(t){
+  const m=model, sim=m.sim, i=idxAt(t);
+  if(i===lastShown) return; lastShown=i;
+  update3D(i);
+  const st=sim.step[i], ph=PHASES[STEP_PHASE[st]??0];
+  $('dPhase').textContent=ph.name;
+  // phase progress
+  const ev=sim.events; let k=0; for(let j=0;j<ev.length;j++) if(ev[j][0]<=sim.t[i]) k=j;
+  $('bPhase').style.width=(sim.t[i]/sim.T*100)+'%';
+  $('dVol').textContent=`${fmt(sim.V[i],1)} / ${fmt(P.dose,0)} ml · h ${fmt(sim.h[i],1)} mm`;
+  $('bVol').style.width=(sim.V[i]/P.dose*100)+'%';
+  const imm=sim.z[i]-(P.zBottom-sim.h[i]);
+  $('dPos').textContent=`${fmt(sim.z[i],1)} mm · ${imm>=0?'zanurz.':'nad lustrem'} ${fmt(Math.abs(imm),1)} mm`;
+  $('bPos').style.width=(sim.z[i]/P.zBottom*100)+'%';
+  $('dTime').textContent=`${fmt(sim.t[i],2)} / ${fmt(sim.T,2)} s`;
+  $('stepBox').innerHTML=`<b>Krok ${st}</b> · ${STEP_TXT[st]||''}${sim.valve[i]?' · <span style="color:var(--accent)">zawór otwarty, Q = '+fmt(sim.q[i],1)+' ml/s</span>':''}`;
+  if(document.activeElement!==$('tslider')) $('tslider').value=Math.round(t/sim.T*1000);
+  for(const id of ['chPos','chImm','chFlow','chVel']){ const c=$(id+'-cur'); if(c&&CH[id]){ const x=CH[id].X(sim.t[i]); c.setAttribute('x1',x); c.setAttribute('x2',x); } }
+  const pc=$('phaseCur'); if(pc) pc.style.left=`calc(${sim.t[i]/sim.T*100}% - 1px)`;
+}
+function updPlayBtn(){ $('btnPlay').textContent = playing ? '❚❚ Pauza' : '▶ Odtwarzaj'; }
+
+/* ===================== state, persistence ===================== */
+let tmr=null;
+function changed(geo){ if(tmr) clearTimeout(tmr); tmr=setTimeout(()=>{ recompute(); save(); },120); }
+function recompute(){
+  compute(); renderResults(); rebuild3D();
+  if(simT>model.sim.T) simT=model.sim.T; lastShown=-1; showAt(simT);
+}
+const LS='fillingSim.v1';
+function snapshot(){ return {P:{...P}, shape:S.shape, prof:S.prof, early:S.early, map:S.map, mode:S.mode, manual:S.manual}; }
+function save(){ try{ localStorage.setItem(LS, JSON.stringify(snapshot())); }catch(e){} }
+function applyState(o){
+  for(const [, id,,,,,,, def] of PARAMS) setParam(id, (o&&o.P&&isFinite(o.P[id])) ? +o.P[id] : def);
+  S.shape = o&&o.shape ? +o.shape : DEF.shape;
+  S.prof = (o&&Array.isArray(o.prof)&&o.prof.length>=2) ? o.prof.map(r=>r.map(Number)) : DEF.prof.map(r=>r.slice());
+  S.early = o&&typeof o.early==='boolean' ? o.early : DEF.early;
+  S.map = o&&o.map ? o.map : DEF.map;
+  S.mode = o&&o.mode ? o.mode : DEF.mode;
+  S.manual = o&&o.manual ? o.manual : null;
+  segSet('segShape',S.shape); segSet('segMap',S.map); segSet('segMode',S.mode); $('chkEarly').checked=S.early;
+  renderProfile();
+}
+
+/* ===================== wiring ===================== */
+buildParamUI();
+segInit('segShape','shape',v=>{ S.shape=+v; changed(true); });
+const now=()=>{ if(tmr){ clearTimeout(tmr); tmr=null; } recompute(); save(); };
+segInit('segMap','map',v=>{ if(v===S.map) return; S.map=v; if(S.mode==='manual'){ /* swap breakpoints to keep the same geometry */ const a=S.manual; [a.p1,a.p2]=[a.p2,a.p1]; } now(); });
+segInit('segMode','mode',v=>{ if(tmr) now(); S.mode=v; now(); });
+segInit('segView','view',v=>setView(v));
+$('chkEarly').addEventListener('change',e=>{ S.early=e.target.checked; changed(); });
+$('chkCut').addEventListener('change',e=>{ S.cut=e.target.checked; lastGeoKey=''; rebuild3D(); lastShown=-1; showAt(simT); });
+$('btnAddRow').addEventListener('click',()=>{ const p=sortedProfile(); const l=p[p.length-1]; S.prof.push([l[0]+10,l[1],l[2]]); renderProfile(); changed(true); });
+$('preset').addEventListener('change',e=>{ const pr=PRESETS[e.target.value]; if(!pr) return; S.shape=pr.shape; S.prof=pr.prof.map(r=>r.slice()); segSet('segShape',S.shape);
+  setParam('dose',pr.dose); const H=pr.prof[pr.prof.length-1][0];
+  // keep the start position 10 mm above the bottom
+  setParam('zStart', Math.round((P.zBottom-10)*10)/10);
+  if(P.zWait > P.zBottom-H-30) setParam('zWait', Math.max(0,Math.round(P.zBottom-H-60)));
+  if(P.lNozzle < H+40) setParam('lNozzle', Math.ceil((H+70)/10)*10);
+  renderProfile(); changed(true); e.target.value=''; });
+$('btnPlay').addEventListener('click',()=>{ if(!playing && simT>=model.sim.T-1e-6) simT=0; playing=!playing; updPlayBtn(); });
+$('btnRestart').addEventListener('click',()=>{ simT=0; playing=true; updPlayBtn(); });
+$('tslider').addEventListener('input',e=>{ playing=false; updPlayBtn(); simT=(+e.target.value)/1000*model.sim.T; lastShown=-1; showAt(simT); });
+$('btnReset').addEventListener('click',()=>{ applyState(null); recompute(); save(); setView('iso'); segSet('segView','iso'); });
+$('btnExport').addEventListener('click',()=>{
+  const blob=new Blob([JSON.stringify(snapshot(),null,2)],{type:'application/json'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='nalewanie_parametry.json'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+});
+$('fileImport').addEventListener('change',e=>{ const f=e.target.files[0]; if(!f) return; const rd=new FileReader();
+  rd.onload=()=>{ try{ applyState(JSON.parse(rd.result)); recompute(); save(); }catch(err){ alert('Nie można wczytać pliku: '+err.message); } }; rd.readAsText(f); e.target.value=''; });
+// click on a chart moves the time cursor
+for(const id of ['chPos','chImm','chFlow','chVel']) $(id).addEventListener('click',ev=>{
+  const svg=$(id), r=svg.getBoundingClientRect(), vb=svg.viewBox.baseVal; const x=(ev.clientX-r.left)/r.width*vb.width;
+  const L=50, Rm=12; const f=clamp((x-L)/(vb.width-L-Rm),0,1); playing=false; updPlayBtn(); simT=f*model.sim.T; lastShown=-1; showAt(simT); });
+
+let saved=null; try{ saved=JSON.parse(localStorage.getItem(LS)||'null'); }catch(e){}
+applyState(saved);
+init3D();
+recompute();
+setView('iso');
+</script>
+</body>
+</html>

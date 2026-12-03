@@ -1,6 +1,6 @@
 # Symulator nalewania (Filler)
 
-Symulator nalewania do jednej butelki jednym nalewakiem, oparty na sekwencji `FB_FILLER` z programu PLC napełniarki CL100.
+Symulator nalewania do jednej butelki jednym nalewakiem, oparty na sekwencji `FB_FILLER` z programu PLC napełniarki CL100 (`fl1_during_4172_261_01v030`, do wyboru także starsza `4172_01v021`).
 Cały symulator to jeden plik: **[index.html](index.html)**. Otwórz go w przeglądarce (potrzebny internet: Three.js r128 i czcionki z CDN).
 
 ## Co robi
@@ -19,7 +19,7 @@ Cały symulator to jeden plik: **[index.html](index.html)**. Otwórz go w przegl
 Tryb **Ręczne nastawy** pozwala wpisać własne wartości pozycji i prędkości i sprawdzić, jak zachowa się sekwencja.
 Parametry zapisują się w przeglądarce (localStorage) i można je eksportować/importować jako JSON.
 
-## Weryfikacja w programie PLC (CL100, `fl1_during_4172_01v021`)
+## Weryfikacja w programie PLC (`fl1_during_4172_261_01v030`)
 
 | Rejestr | Zmienna | Parametr FB_FILLER | Znaczenie |
 |---|---|---|---|
@@ -30,18 +30,21 @@ Parametry zapisują się w przeglądarce (localStorage) i można je eksportować
 | %MW162 | wMB_NozzleMiddlePos3 | NozzlesPos_InCycle3 | pozycja końcowa dozowania (cel kroków 400/450/500) |
 | %MW112 | wMB_NozzleSpeed_Down | NozzlesDownSpeed | zjazd: oczekiwanie → start |
 | %MW150 | wMB_NozzleSpeedMainDose1 | NozzlesUpSpeedInCycle1 | podnoszenie od pozycji startu (krok 400) |
-| %MW113 | wMB_NozzleSpeedMainDose2 | NozzlesUpSpeedInCycle2 | po minięciu %MW110 (krok 450) |
-| %MW161 | wMB_NozzleSpeedMainDose3 | NozzlesUpSpeedInCycle3 | po minięciu %MW151 (krok 500) |
+| %MW113 | wMB_NozzleSpeedMainDose2 | NozzlesUpSpeedInCycle2 | po minięciu %MW151 (krok 450) |
+| %MW161 | wMB_NozzleSpeedMainDose3 | NozzlesUpSpeedInCycle3 | po minięciu %MW110 (krok 500) |
 | %MW114 | wMB_NozzleSpeed_Up | NozzlesUpSpeedAfterCycle | powrót do oczekiwania (kroki 900/1020/1030) |
-| %MW155 | wMB_OpPodnWylewekPrzedCyklem | delayNozzlesUpAfterFirstDose | opóźnienie podnoszenia po dawce wstępnej (krok 340) |
-| %MW152 | wMB_OpPodnWylewek | delayNozzlesUpAfterDosin | opóźnienie podnoszenia po dozowaniu (krok 1030) |
+| %MW155 | wMB_OpPodnWylewekPrzedCyklem | delayNozzlesUpAfterFirstDose | opóźnienie podnoszenia po dawce wstępnej (krok 340), ×0,01 s |
+| %MW152 | wMB_OpPodnWylewek | delayNozzlesUpAfterDosin | opóźnienie podnoszenia po dozowaniu (krok 1030), ×0,01 s |
+| %MW230.2 | wMB_OptCycleCtrl | doneAtClose (nalewak) | A3: koniec nalewaka zaraz po zamknięciu zaworu |
+| %MW233 | wMB_DoneAfterCloseDelay | delayDoneAfterClose | A3: postój po zamknięciu zaworu, ms (max DOS 400151) |
 
 Uwagi z analizy kodu:
 
 - **Start podnoszenia** następuje po `flowWC` (dawka > dawka wstępna i < dawka główna, krok 330) i opóźnieniu %MW155. Symulator wylicza dawkę wstępną tak, żeby nalewak oderwał się od pozycji startu w chwili, gdy lustro dojdzie do zadanej odległości.
-- **Krok 410 sprawdza najpierw %MW110, potem %MW151.** Przy „naturalnej” kolejności (%MW151 niżej niż %MW110) oś po minięciu %MW151 przechodzi od razu do prędkości %MW161, a %MW113 nie jest używana. Domyślnie symulator przypisuje więc pierwszy punkt załamania do %MW110, a drugi do %MW151 (przełącznik „Przypisanie rejestrów”). Wtedy prędkości działają w kolejności %MW150 → %MW113 → %MW161 bez zmiany programu.
-- **Start dozowania w trakcie zjazdu:** CL100 otwiera zawór 50 mm (500 jedn.) przed pozycją startu (krok 310), o ile pozycja startu różni się od %MW151/%MW110/%MW162.
-- Pozycje w rejestrach są w 0,1 mm. Dla prędkości przyjęto tę samą skalę (0,1 mm/s) – do potwierdzenia na maszynie.
+- **Krok 410/460:** w v030 sprawdza najpierw %MW151, potem %MW110, więc kolejność jest naturalna: start →(%MW150)→ %MW151 →(%MW113)→ %MW110 →(%MW161)→ %MW162. W v021 kolejność była odwrotna i przy %MW151 niżej niż %MW110 prędkość %MW113 była pomijana. Symulator przypisuje punkty do rejestrów zgodnie z wybraną wersją.
+- **Start dozowania:** w v030 zawór otwiera się w pozycji startu (krok 320); start 50 mm wcześniej (krok 310) jest wykomentowany. W v021 był aktywny.
+- **A3** (v030): nalewak zgłasza koniec po %MW233 zamiast po opóźnieniu korekty DOS 400151, więc powrót zaczyna się wcześniej. A1, A2, A4 nie zmieniają ruchu nalewaka w trakcie dozowania i nie są modelowane.
+- **Skala:** pozycje w 0,1 mm, prędkości w 0,1 mm/s (FB_MOVE_POS podaje target i speed wprost do MC_MoveAbsolute, więc w tych samych jednostkach osi).
 
 ## Uruchomienie lokalne
 

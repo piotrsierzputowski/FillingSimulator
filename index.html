@@ -198,9 +198,9 @@ details ul{color:var(--muted);font-size:12.5px;line-height:1.55;padding-left:18p
       <div class="note" style="margin-top:6px">Wymiary wewnętrzne. Wysokość liczona od dna; ostatni punkt to wylot szyjki. Między punktami wymiary zmieniają się liniowo.</div>
       <div style="margin-top:12px" id="g-bottle-prm"></div>
     </div>
-    <div class="grp" id="g-nozzle"><h2>Nalewak i pozycje osi</h2></div>
     <div class="grp" id="g-drive"><h2>Napęd i sekwencja PLC</h2>
-      <div class="note" style="margin:0 0 4px">Wersja programu PLC:</div>
+      <div id="g-drive-prm"></div>
+      <div class="note" style="margin:10px 0 4px">Wersja programu PLC:</div>
       <div class="seg" id="segVer" role="group" aria-label="Wersja programu PLC">
         <button data-v="v030" aria-pressed="true">261_01v030</button>
         <button data-v="v021">4172_01v021</button>
@@ -305,7 +305,7 @@ details ul{color:var(--muted);font-size:12.5px;line-height:1.55;padding-left:18p
         <ul>
           <li><b>Oś:</b> wartość rośnie w dół, 0 = najwyższy punkt. „Pozycja dna” to położenie osi, przy którym koniec nalewaka dotyka dna butelki. Lustro w układzie osi: <span class="mono">z_lustra = z_dna − h(V)</span>.</li>
           <li><b>Pozycja końca względem lustra</b> <span class="mono">e</span>: + koniec pod lustrem (zanurzenie), − nad lustrem. Tor idealny: <span class="mono">z = min(z_start, z_lustra + e)</span>.</li>
-          <li><b>Przepływ:</b> natężenie stałe w fazie szybkiej, w fazie wolnej (początek i koniec dawki) zredukowane do zadanego %. Natężenie fazy szybkiej dobrane tak, żeby cała doza weszła w zadanym czasie od otwarcia zaworu.</li>
+          <li><b>Przepływ:</b> bez zmiany pozycji Bürkerta – natężenie stałe przez cały cykl (doza / czas). Ze zmianą pozycji – natężenie stałe w fazie szybkiej, w fazie wolnej (początek i koniec dawki) zredukowane do zadanego %. Natężenie fazy szybkiej dobrane tak, żeby cała doza weszła w zadanym czasie od otwarcia zaworu.</li>
           <li><b>Wyliczenie nastaw:</b> tor idealny od chwili oderwania od poz. startu do końca dozowania przybliżany trzema odcinkami prostymi (minimalizacja maksymalnej odchyłki). Końce odcinków to pozycje pośrednie i końcowa, nachylenia to prędkości. Wartości zaokrąglone do rozdzielczości rejestrów (0,1 mm, 0,1 mm/s, 0,01 s, 1 ml).</li>
           <li><b>Start podnoszenia</b> w PLC: dawka &gt; dawka wstępna (flowWC, krok 330), potem opóźnienie %MW155 (krok 340). Dawka wstępna wyliczana jako objętość w chwili <span class="mono">t_oderwania − %MW155</span>. Dawka główna (DOS 400105) musi być większa niż wstępna, inaczej flowWC nie wystąpi.</li>
           <li><b>Sekwencja PLC</b> odtwarzana krok po kroku jak w FB_FILLER: 300/310 zjazd, 320–340 start dozowania, 400/410 → 450/460 → 500/510 podnoszenie z trzema prędkościami, 600 postój, 900 lub 1000–1040 powrót do poz. oczekiwania. Krok 410: v030 sprawdza najpierw %MW151, potem %MW110; v021 odwrotnie.</li>
@@ -328,21 +328,21 @@ const PARAMS = [
   // group, id, label, addr, unit, min, max, step, default, decimals
   ['g-dose','dose','Doza','DOS 400107','ml',10,5000,1,750,0],
   ['g-dose','time','Czas nalewania (od otwarcia zaworu)','','s',0.5,60,0.05,6,2],
+  ['g-dose','zStart','Pozycja rozpoczęcia dozowania','%MW111','mm',0,1500,0.1,410,1],
+  ['g-dose','offset','Koniec nalewaka względem lustra (+ pod lustrem)','','mm',-60,60,0.5,5,1],
   ['g-dose','slowStart','Faza wolna na początku','FL 400423','% dawki',0,60,1,10,0],
   ['g-dose','slowEnd','Faza wolna na końcu','FL 400424','% dawki',0,80,1,20,0],
   ['g-dose','slowRatio','Przepływ w fazie wolnej','','% szybkiej',5,100,1,40,0],
   ['g-bottle-prm','zBottom','Pozycja dna butelki względem 0 osi','','mm',20,1500,0.1,420,1],
-  ['g-nozzle','zStart','Pozycja rozpoczęcia dozowania','%MW111','mm',0,1500,0.1,410,1],
-  ['g-nozzle','zWait','Pozycja oczekiwania na kolejny cykl','%MW109','mm',0,1500,0.1,100,1],
-  ['g-nozzle','offset','Koniec nalewaka względem lustra (+ pod lustrem)','','mm',-60,60,0.5,5,1],
-  ['g-nozzle','dNozzle','Średnica zewnętrzna nalewaka','','mm',3,60,0.5,16,1],
-  ['g-nozzle','lNozzle','Długość nalewaka (koniec → wózek)','','mm',50,1000,1,300,0],
-  ['g-drive','vDown','Prędkość zjazdu','%MW112','mm/s',10,2000,1,400,0],
-  ['g-drive','vUp','Prędkość powrotu po cyklu','%MW114','mm/s',10,2000,1,400,0],
-  ['g-drive','acc','Przyspieszenie osi','FL 400201','mm/s²',100,10000,10,1000,0],
-  ['g-drive','dUpFirst','Opóźnienie podnoszenia po dawce wstępnej','%MW155','s',0,2,0.01,0.1,2],
-  ['g-drive','dUpAfter','Opóźnienie podnoszenia po dozowaniu','%MW152','s',0,3,0.01,0.2,2],
-  ['g-drive','dCorr','Opóźnienie obliczenia korekty (koniec dozowania)','DOS 400151','s',0,3,0.05,0.5,2],
+  ['g-drive-prm','zWait','Pozycja oczekiwania na kolejny cykl','%MW109','mm',0,1500,0.1,100,1],
+  ['g-drive-prm','dNozzle','Średnica zewnętrzna nalewaka','','mm',3,60,0.5,16,1],
+  ['g-drive-prm','lNozzle','Długość nalewaka (koniec → wózek)','','mm',50,1000,1,300,0],
+  ['g-drive-prm','vDown','Prędkość zjazdu','%MW112','mm/s',10,2000,1,400,0],
+  ['g-drive-prm','vUp','Prędkość powrotu po cyklu','%MW114','mm/s',10,2000,1,400,0],
+  ['g-drive-prm','acc','Przyspieszenie osi','FL 400201','mm/s²',100,10000,10,1000,0],
+  ['g-drive-prm','dUpFirst','Opóźnienie podnoszenia po dawce wstępnej','%MW155','s',0,2,0.01,0.1,2],
+  ['g-drive-prm','dUpAfter','Opóźnienie podnoszenia po dozowaniu','%MW152','s',0,3,0.01,0.2,2],
+  ['g-drive-prm','dCorr','Opóźnienie obliczenia korekty (koniec dozowania)','DOS 400151','s',0,3,0.05,0.5,2],
   ['g-a3','dDoneAfter','A3: postój po zamknięciu zaworu','%MW233','s',0,1,0.01,0.15,2],
 ];
 const PRESETS = {
@@ -351,7 +351,7 @@ const PRESETS = {
   rect2000:{shape:5,dose:1900,prof:[[0,90,135],[6,95,140],[195,95,140],[215,75,100],[232,40,40],[240,32,32],[268,30,30]]},
   oval500:{shape:2,dose:450,prof:[[0,50,80],[4,54,86],[130,54,86],[150,44,62],[165,26,26],[190,24,24]]},
 };
-const DEF = {shape:2, prof:PRESETS.r1000.prof.map(r=>r.slice()), early:false, a3:false, ver:'v030', mode:'auto'};
+const DEF = {shape:2, prof:PRESETS.r1000.prof.map(r=>r.slice()), early:false, a3:false, burkert:true, ver:'v030', mode:'auto'};
 const VER_TXT = {v030:'fl1_during_4172_261_01v030', v021:'fl1_during_4172_01v021'};
 // step 410: v030 checks InCycle1 (%MW151) first, v021 checks InCycle2 (%MW110) first
 const firstReg = () => S.ver==='v021' ? {a:'p2',aAddr:'%MW110',b:'p1',bAddr:'%MW151'} : {a:'p1',aAddr:'%MW151',b:'p2',bAddr:'%MW110'};
@@ -364,7 +364,15 @@ const fmt = (x,d=1) => (x==null||!isFinite(x)) ? '–' : x.toLocaleString('pl-PL
 const clamp = (x,a,b) => Math.max(a,Math.min(b,x));
 
 function buildParamUI(){
-  for(const [g,id,label,addr,unit,min,max,step,def,dec] of PARAMS){
+  for(let [g,id,label,addr,unit,min,max,step,def,dec] of PARAMS){
+    if(g==='g-dose' && (id==='slowEnd'||id==='slowRatio')) g='g-slow';
+    if(id==='slowStart'){
+      // Bürkert switch above the slow-phase parameters
+      const sw=document.createElement('label'); sw.className='chk'; sw.style.margin='4px 0 10px';
+      sw.innerHTML='<input type="checkbox" id="chkBurkert"><span>Zmiana pozycji Bürkerta podczas dozowania (off: stały przepływ przez cały cykl)</span>';
+      $(g).appendChild(sw);
+      const box=document.createElement('div'); box.id='g-slow'; $(g).appendChild(box); g='g-slow';
+    }
     const el = document.createElement('div'); el.className='prm';
     el.innerHTML = `<div class="lbl"><span>${label}${addr?` <span class="a">(${addr})</span>`:''}</span><span class="u">${unit}</span></div>
       <div class="ctl"><input type="range" min="${min}" max="${max}" step="${step}" aria-label="${label}"><input type="number" step="${step}" aria-label="${label} [${unit}]"></div>`;
@@ -435,7 +443,9 @@ function levelFromVolume(tab,Vml){ // mm, inverse of V(h)
 
 /* ===================== flow model ===================== */
 function flowModel(){
-  const D=P.dose, f1=P.slowStart/100, f3=Math.min(P.slowEnd/100, 1-f1), r=P.slowRatio/100;
+  const D=P.dose;
+  if(!S.burkert){ const Q=D/P.time; return {D,f1:0,f3:0,r:1,Qf:Q,Qs:Q,Q:()=>Q}; }   // valve position fixed: constant flow
+  const f1=P.slowStart/100, f3=Math.min(P.slowEnd/100, 1-f1), r=P.slowRatio/100;
   const Qf = D*(f1/r + (1-f1-f3) + f3/r)/P.time, Qs=Qf*r;
   return {D,f1,f3,r,Qf,Qs,Q:V=> (V<f1*D || V>=(1-f3)*D) ? Qs : Qf};
 }
@@ -621,7 +631,7 @@ function renderResults(){
   $('kCycle').innerHTML=`${fmt(tEnd,2)}<small>s</small>`;
   $('kCycleS').textContent=`dozowanie ${fmt((sim.tClose??0)-(sim.tValve??0),2)} s · od zjazdu do poz. oczekiwania`;
   $('kFlow').innerHTML=`${fmt(m.fm.D/P.time,1)}<small>ml/s</small>`;
-  $('kFlowS').textContent=`średni · szybka ${fmt(m.fm.Qf,1)} / wolna ${fmt(m.fm.Qs,1)} ml/s`;
+  $('kFlowS').textContent= S.burkert ? `średni · szybka ${fmt(m.fm.Qf,1)} / wolna ${fmt(m.fm.Qs,1)} ml/s` : 'stały – bez zmiany pozycji Bürkerta';
   const hEnd=levelFromVolume(tab,Math.min(P.dose,tab.Vmax));
   $('kLevel').innerHTML=`${fmt(hEnd,1)}<small>mm</small>`;
   $('kLevelS').textContent=`${fmt(P.dose/tab.Vmax*100,1)} % pojemności · ${fmt(tab.H-hEnd,1)} mm pod wylotem`;
@@ -697,6 +707,8 @@ function renderResults(){
     : 'v021: krok 410 sprawdza najpierw %MW110, potem %MW151. Pierwszy punkt załamania trafia więc do %MW110, drugi do %MW151, żeby prędkości szły w kolejności %MW150 → %MW113 → %MW161.';
   $('chkEarly').disabled = S.ver!=='v021'; $('chkA3').disabled = S.ver!=='v030';
   $('g-a3').style.display = (S.ver==='v030' && S.a3) ? '' : 'none';
+  const gs=$('g-slow'); gs.style.opacity = S.burkert ? '' : '.45';
+  gs.querySelectorAll('input').forEach(i=>i.disabled=!S.burkert);
   $('verSub').textContent = `1 nalewak · 1 butelka · FB_FILLER (${VER_TXT[S.ver]})`;
   $('verHdr').textContent = `FB_FILLER ${VER_TXT[S.ver]} · oś nalewaka 0 = góra`;
 
@@ -948,7 +960,7 @@ function recompute(){
   if(simT>model.sim.T) simT=model.sim.T; lastShown=-1; showAt(simT);
 }
 const LS='fillingSim.v1';
-function snapshot(){ return {P:{...P}, shape:S.shape, prof:S.prof, early:S.early, a3:S.a3, ver:S.ver, mode:S.mode, manual:S.manual}; }
+function snapshot(){ return {P:{...P}, shape:S.shape, prof:S.prof, early:S.early, a3:S.a3, burkert:S.burkert, ver:S.ver, mode:S.mode, manual:S.manual}; }
 function save(){ try{ localStorage.setItem(LS, JSON.stringify(snapshot())); }catch(e){} }
 function applyState(o){
   for(const [, id,,,,,,, def] of PARAMS) setParam(id, (o&&o.P&&isFinite(o.P[id])) ? +o.P[id] : def);
@@ -956,6 +968,7 @@ function applyState(o){
   S.prof = (o&&Array.isArray(o.prof)&&o.prof.length>=2) ? o.prof.map(r=>r.map(Number)) : DEF.prof.map(r=>r.slice());
   S.early = o&&typeof o.early==='boolean' ? o.early : DEF.early;
   S.a3 = o&&typeof o.a3==='boolean' ? o.a3 : DEF.a3;
+  S.burkert = o&&typeof o.burkert==='boolean' ? o.burkert : DEF.burkert; $('chkBurkert').checked=S.burkert;
   S.ver = o&&VER_TXT[o.ver] ? o.ver : DEF.ver;
   S.mode = o&&o.mode ? o.mode : DEF.mode;
   S.manual = o&&o.manual ? o.manual : null;
@@ -969,6 +982,7 @@ segInit('segShape','shape',v=>{ S.shape=+v; changed(true); });
 const now=()=>{ if(tmr){ clearTimeout(tmr); tmr=null; } recompute(); save(); };
 segInit('segVer','ver',v=>{ if(v===S.ver) return; S.ver=v; if(S.mode==='manual'){ /* swap breakpoints: the other version checks the registers in the opposite order */ const a=S.manual; [a.p1,a.p2]=[a.p2,a.p1]; } now(); });
 $('chkA3').addEventListener('change',e=>{ S.a3=e.target.checked; now(); });
+$('chkBurkert').addEventListener('change',e=>{ S.burkert=e.target.checked; now(); });
 segInit('segMode','mode',v=>{ if(tmr) now(); S.mode=v; now(); });
 segInit('segView','view',v=>setView(v));
 $('chkEarly').addEventListener('change',e=>{ S.early=e.target.checked; changed(); });

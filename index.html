@@ -305,7 +305,7 @@ details ul{color:var(--muted);font-size:12.5px;line-height:1.55;padding-left:18p
         <ul>
           <li><b>Oś:</b> wartość rośnie w dół, 0 = najwyższy punkt. „Pozycja dna” to położenie osi, przy którym koniec nalewaka dotyka dna butelki. Lustro w układzie osi: <span class="mono">z_lustra = z_dna − h(V)</span>.</li>
           <li><b>Pozycja końca względem lustra</b> <span class="mono">e</span>: + koniec pod lustrem (zanurzenie), − nad lustrem. Tor idealny: <span class="mono">z = min(z_start, z_lustra + e)</span>.</li>
-          <li><b>Przepływ:</b> bez zmiany pozycji Bürkerta – natężenie stałe przez cały cykl (doza / czas). Ze zmianą pozycji – natężenie stałe w fazie szybkiej, w fazie wolnej (początek i koniec dawki) zredukowane do zadanego %. Natężenie fazy szybkiej dobrane tak, żeby cała doza weszła w zadanym czasie od otwarcia zaworu.</li>
+          <li><b>Przepływ:</b> bez zmiany pozycji Bürkerta – natężenie stałe przez cały cykl (doza / czas). Ze zmianą pozycji – jak w FB_PLC_NozzleDosing: faza wolna, gdy nalana dawka &lt; doza × „faza wolna na początku – do” lub &gt; doza × „faza wolna na końcu – od” (oba progi liczone od 0 %); w fazie wolnej natężenie zredukowane do zadanego %. Natężenie fazy szybkiej dobrane tak, żeby cała doza weszła w zadanym czasie od otwarcia zaworu.</li>
           <li><b>Wyliczenie nastaw:</b> tor idealny od chwili oderwania od poz. startu do końca dozowania przybliżany trzema odcinkami prostymi (minimalizacja maksymalnej odchyłki). Końce odcinków to pozycje pośrednie i końcowa, nachylenia to prędkości. Wartości zaokrąglone do rozdzielczości rejestrów (0,1 mm, 0,1 mm/s, 0,01 s, 1 ml).</li>
           <li><b>Start podnoszenia</b> w PLC: dawka &gt; dawka wstępna (flowWC, krok 330), potem opóźnienie podnoszenia po dawce wstępnej (krok 340). Dawka wstępna wyliczana jako objętość w chwili <span class="mono">t_oderwania − opóźnienie</span>. Dawka główna musi być większa niż wstępna, inaczej flowWC nie wystąpi.</li>
           <li><b>Sekwencja PLC</b> odtwarzana krok po kroku jak w FB_FILLER: 300/310 zjazd, 320–340 start dozowania, 400/410 → 450/460 → 500/510 podnoszenie z trzema prędkościami, 600 postój, 900 lub 1000–1040 powrót do poz. oczekiwania. Krok 410: v030 sprawdza najpierw poz. pośrednią 1, potem poz. pośrednią 2; v021 odwrotnie.</li>
@@ -330,8 +330,8 @@ const PARAMS = [
   ['g-dose','time','Czas nalewania (od otwarcia zaworu)','','s',0.5,60,0.05,6,2],
   ['g-dose','zStart','Pozycja rozpoczęcia dozowania','%MW111','mm',0,1500,0.1,410,1],
   ['g-dose','offset','Koniec nalewaka względem lustra (+ pod lustrem)','','mm',-60,60,0.5,5,1],
-  ['g-dose','slowStart','Faza wolna na początku','FL 400423','% dawki',0,60,1,10,0],
-  ['g-dose','slowEnd','Faza wolna na końcu','FL 400424','% dawki',0,80,1,20,0],
+  ['g-dose','slowStart','Faza wolna na początku – do','FL 400423','% dozy',0,100,1,10,0],
+  ['g-dose','slowEnd','Faza wolna na końcu – od','FL 400424','% dozy',0,100,1,80,0],
   ['g-dose','slowRatio','Przepływ w fazie wolnej','','% szybkiej',5,100,1,40,0],
   ['g-bottle-prm','zBottom','Pozycja dna butelki względem 0 osi','','mm',20,1500,0.1,420,1],
   ['g-drive-prm','zWait','Pozycja oczekiwania na kolejny cykl','%MW109','mm',0,1500,0.1,100,1],
@@ -445,9 +445,11 @@ function levelFromVolume(tab,Vml){ // mm, inverse of V(h)
 function flowModel(){
   const D=P.dose;
   if(!S.burkert){ const Q=D/P.time; return {D,f1:0,f3:0,r:1,Qf:Q,Qs:Q,Q:()=>Q}; }   // valve position fixed: constant flow
-  const f1=P.slowStart/100, f3=Math.min(P.slowEnd/100, 1-f1), r=P.slowRatio/100;
-  const Qf = D*(f1/r + (1-f1-f3) + f3/r)/P.time, Qs=Qf*r;
-  return {D,f1,f3,r,Qf,Qs,Q:V=> (V<f1*D || V>=(1-f3)*D) ? Qs : Qf};
+  // FB_PLC_NozzleDosing: low flow while dose < D*FL400423 OR dose > D*FL400424 (both thresholds counted from 0 %)
+  const lo=clamp(P.slowStart/100,0,1), hi=clamp(P.slowEnd/100,0,1), r=P.slowRatio/100;
+  const fast=Math.max(0,hi-lo), slow=1-fast;
+  const Qf = D*(slow/r + fast)/P.time, Qs=Qf*r;
+  return {D,lo,hi,r,Qf,Qs,Q:V=> (V<lo*D || V>hi*D) ? Qs : Qf};
 }
 
 /* ===================== automatic calculation ===================== */
@@ -965,9 +967,11 @@ function recompute(){
   if(simT>model.sim.T) simT=model.sim.T; lastShown=-1; showAt(simT);
 }
 const LS='fillingSim.v1';
-function snapshot(){ return {P:{...P}, shape:S.shape, prof:S.prof, early:S.early, a3:S.a3, burkert:S.burkert, ver:S.ver, mode:S.mode, manual:S.manual}; }
+function snapshot(){ return {fmt:2, P:{...P}, shape:S.shape, prof:S.prof, early:S.early, a3:S.a3, burkert:S.burkert, ver:S.ver, mode:S.mode, manual:S.manual}; }
 function save(){ try{ localStorage.setItem(LS, JSON.stringify(snapshot())); }catch(e){} }
 function applyState(o){
+  // format 1 stored slowEnd as "% of dose from the end"; FL 400424 is a threshold counted from 0 %
+  if(o && o.P && !(o.fmt>=2) && isFinite(o.P.slowEnd)) o.P.slowEnd = 100 - o.P.slowEnd;
   for(const [, id,,,,,,, def] of PARAMS) setParam(id, (o&&o.P&&isFinite(o.P[id])) ? +o.P[id] : def);
   S.shape = o&&o.shape ? +o.shape : DEF.shape;
   S.prof = (o&&Array.isArray(o.prof)&&o.prof.length>=2) ? o.prof.map(r=>r.map(Number)) : DEF.prof.map(r=>r.slice());

@@ -53,3 +53,16 @@ Wystarczy otworzyć `index.html`. Do testów z serwerem:
 ```
 python -m http.server 8765
 ```
+
+## Profil butelki ze zdjęć ([profil.html](profil.html))
+
+Narzędzie do przygotowania listy punktów profilu ze zdjęć butelki z miarką (przycisk **Profil ze zdjęć** w symulatorze).
+
+1. Wczytaj zdjęcie z przodu (szerokość) i, jeśli jest, z boku (długość). Można też wkleić (Ctrl+V) albo przeciągnąć plik.
+2. **Miarka:** kliknij 3–5 kresek na miarce i wpisz ich wartość w cm. Skala liczona jest lokalnie między kreskami, więc perspektywa jest częściowo korygowana.
+3. **Dno** i **Wylot:** kliknij spód butelki i górę szyjki (bez nakrętki).
+4. **Lewa** i **Prawa:** obrysuj krawędzie butelki punktami od dołu do góry.
+5. Opcjonalnie: grubość ścianki, znana wysokość, znana pojemność (skaluje wymiary), kształt przekroju, tolerancja uproszczenia.
+
+Wynik (wysokość; szerokość; długość, wymiary wewnętrzne) można skopiować do pola „Wklej profil”, pobrać jako CSV albo przekazać przyciskiem **Otwórz w symulatorze**.
+Obsługa: kółko = zoom, prawy/środkowy przycisk lub spacja = przesuwanie, prawy klik na punkcie = usuń, Ctrl+Z = cofnij. Zdjęcia nie opuszczają przeglądarki.

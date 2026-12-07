@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Profil butelki ze zdjęć</title>
+<meta name="description" content="Wyznaczanie profilu butelki (wysokość, szerokość, długość) ze zdjęć z miarką, do symulatora nalewania.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Nunito+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  color-scheme: light;
+  --bg:#f3f3f4; --panel:#ffffff; --panel-2:#f5f5f7; --fg:#1d1d22; --muted:#6b6e76;
+  --line:#e2e2e6; --line-2:#cfd0d5;
+  --accent:#e5007d; --accent-fg:#ffffff; --accent-soft:#fde6f2;
+  --teal:#1f8fb5; --warnc:#f29100; --ok:#2a9d63;
+  --font-ui:"Nunito Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --font-num:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 var(--font-ui)}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.mono{font-family:var(--font-num);font-variant-numeric:tabular-nums}
+.top{position:sticky;top:0;z-index:20;height:64px;background:var(--panel);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:16px;padding:0 20px}
+.mark{width:34px;height:34px;border-radius:8px;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:800}
+.top .ttl{font-weight:800;font-size:16px}.top .sub{color:var(--muted);font-size:12.5px}.top .sp{flex:1}
+a.btn{text-decoration:none;color:inherit}
+.btn{background:#fff;border:1px solid var(--line-2);border-radius:6px;padding:6px 12px;font-size:13px;font-weight:600;cursor:pointer;display:inline-block}
+.btn:hover{border-color:var(--muted)}
+.btn.main{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.btn.sm{padding:3px 8px;font-size:12px}
+.btn:disabled{opacity:.45;cursor:default}
+.wrap{display:grid;grid-template-columns:380px minmax(0,1fr);gap:16px;padding:16px;align-items:start}
+.side{position:sticky;top:80px;max-height:calc(100vh - 96px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+.main{display:flex;flex-direction:column;gap:16px;min-width:0}
+@media (max-width:1100px){.wrap{grid-template-columns:1fr}.side{position:static;max-height:none;order:2}}
+@media (max-width:640px){.wrap{padding:16px}.top{padding:0 16px}.top .sub{display:none}}
+.intro{padding:18px 18px 14px;border-bottom:1px solid var(--line)}
+.eyebrow{font-size:12px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+.intro h1{font-size:26px;font-weight:800;margin:4px 0 6px;line-height:1.15}
+.note{color:var(--muted);font-size:12.5px;line-height:1.55}
+.grp{padding:14px 18px;border-bottom:1px solid var(--line)}
+.grp h2,.card h2{font-size:12px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:#3a3c42;margin:0 0 10px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+.seg{display:inline-flex;background:#ececef;border-radius:7px;padding:2px;gap:2px;flex-wrap:wrap}
+.seg button{border:0;background:transparent;padding:5px 10px;border-radius:5px;font-size:12.5px;font-weight:600;cursor:pointer;color:#45474e}
+.seg button[aria-pressed=true]{background:#fff;color:var(--fg);box-shadow:inset 0 -2px 0 var(--accent)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.fld{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 0;font-size:13px}
+.fld .u{color:var(--muted);font-family:var(--font-num);font-size:11px}
+.fld input[type=number]{width:88px;background:var(--panel-2);border:1px solid var(--line);border-radius:5px;padding:3px 6px;text-align:right;font-family:var(--font-num);font-size:12.5px}
+.chk{display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:6px 0}
+.chk input{width:16px;height:16px;accent-color:var(--accent);margin-top:2px;flex:none}
+select{background:var(--panel-2);border:1px solid var(--line);border-radius:5px;padding:4px 6px;font-size:13px}
+/* steps */
+.steps{list-style:none;margin:0;padding:0;counter-reset:st}
+.steps li{display:grid;grid-template-columns:22px 1fr;gap:8px;padding:7px 8px;border-radius:6px;cursor:pointer;font-size:13px;align-items:start}
+.steps li::before{counter-increment:st;content:counter(st);width:20px;height:20px;border-radius:50%;background:#ececef;display:grid;place-items:center;font-size:11px;font-weight:800;color:#45474e}
+.steps li.done::before{content:"✓";background:var(--ok);color:#fff}
+.steps li[aria-current=true]{background:var(--panel-2);box-shadow:inset 3px 0 0 var(--accent)}
+.steps li small{display:block;color:var(--muted);font-size:12px}
+/* marks list */
+.marks{width:100%;border-collapse:collapse;font-size:12px;margin-top:6px}
+.marks td{padding:2px 3px}
+.marks input{width:70px;background:var(--panel-2);border:1px solid var(--line);border-radius:4px;padding:2px 5px;text-align:right;font-family:var(--font-num);font-size:12px}
+.marks input.need{border-color:var(--warnc);background:#fff6e8}
+.del{border:0;background:none;color:var(--muted);cursor:pointer;font-size:15px}
+.del:hover{color:var(--accent)}
+/* image area */
+.imgcard{padding:0;overflow:hidden}
+.imghdr{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--line)}
+.imghdr .sp{flex:1}
+.stage{position:relative;height:72vh;min-height:420px;background:#e9e9ec;cursor:crosshair;touch-action:none}
+.stage canvas{display:block;width:100%;height:100%}
+.drop{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--muted);pointer-events:none;padding:20px}
+.drop b{display:block;color:var(--fg);font-size:15px;margin-bottom:4px}
+.loupe{position:absolute;right:10px;top:10px;width:170px;height:170px;border:1px solid var(--line-2);border-radius:8px;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.12);pointer-events:none;display:none}
+.status{display:flex;gap:16px;flex-wrap:wrap;padding:8px 14px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+.status b{color:var(--fg);font-family:var(--font-num);font-weight:500}
+.hint{padding:8px 14px;border-top:1px solid var(--line);font-size:12.5px;background:var(--panel-2);border-left:3px solid var(--accent)}
+.warn{color:var(--warnc);font-weight:700}
+textarea#out{width:100%;min-height:220px;background:var(--panel-2);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-family:var(--font-num);font-size:12.5px;resize:vertical}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+@media (max-width:1300px){.two{grid-template-columns:1fr}}
+.kv{display:grid;grid-template-columns:1fr auto;gap:2px 12px;font-size:13px}
+.kv b{font-family:var(--font-num);font-weight:500;text-align:right}
+svg.ch{width:100%;height:auto;display:block}
+svg.ch text{font-family:var(--font-num);font-size:10.5px;fill:var(--muted)}
+details ul{color:var(--muted);font-size:12.5px;line-height:1.55;padding-left:18px}
+details summary{font-size:12px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:#3a3c42;cursor:pointer}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="mark" aria-hidden="true">F</div>
+  <div><div class="ttl">Profil butelki ze zdjęć</div><div class="sub">zdjęcie z przodu i z boku z miarką → lista punktów do symulatora nalewania</div></div>
+  <div class="sp"></div>
+  <a class="btn" href="index.html">← Symulator</a>
+</header>
+
+<div class="wrap">
+  <aside class="side" aria-label="Kroki i parametry">
+    <div class="intro">
+      <div class="eyebrow">Narzędzie · profil</div>
+      <h1>Wymiary butelki z dwóch zdjęć</h1>
+      <div class="note">Zrób zdjęcie butelki z przodu i z boku z pionową miarką obok, aparat na wysokości środka butelki. Wczytaj zdjęcia, skalibruj miarkę i obrysuj krawędzie kliknięciami.</div>
+    </div>
+    <div class="grp">
+      <h2>Kroki – <span id="stepPhoto">przód</span></h2>
+      <ol class="steps" id="steps">
+        <li data-m="load"><div>Wczytaj zdjęcie<small>przycisk, przeciągnij plik albo Ctrl+V</small></div></li>
+        <li data-m="tape"><div>Kalibracja miarki<small>kliknij min. 2 kreski (najlepiej 3–5 na całej wysokości) i wpisz wartości w cm</small></div></li>
+        <li data-m="base"><div>Dno butelki<small>kliknij punkt, w którym butelka stoi na podłożu</small></div></li>
+        <li data-m="top"><div>Wylot szyjki<small>kliknij górną krawędź wylotu (bez nakrętki)</small></div></li>
+        <li data-m="left"><div>Lewa krawędź<small>klikaj od dołu do góry w miejscach zmiany kształtu</small></div></li>
+        <li data-m="right"><div>Prawa krawędź<small>jak lewa – wysokości nie muszą się pokrywać</small></div></li>
+      </ol>
+      <div id="marksBox" style="display:none">
+        <table class="marks" aria-label="Znaczniki miarki"><tbody id="marksBody"></tbody></table>
+      </div>
+    </div>
+    <div class="grp"><h2>Korekty</h2>
+      <div class="fld"><span>Grubość ścianki</span><span><input type="number" id="wall" step="0.1" min="0" value="1"> <span class="u">mm</span></span></div>
+      <div class="fld"><span>Znana wysokość butelki (opcja)</span><span><input type="number" id="knownH" step="0.5" min="0" placeholder="–"> <span class="u">mm</span></span></div>
+      <div class="fld"><span>Znana pojemność pod wylot (opcja)</span><span><input type="number" id="knownV" step="1" min="0" placeholder="–"> <span class="u">ml</span></span></div>
+      <label class="chk"><input type="checkbox" id="alignSide" checked><span>Dopasuj wysokość zdjęcia z boku do zdjęcia z przodu (skala boku = skala przodu)</span></label>
+      <div class="fld"><span>Bez zdjęcia z boku: długość = szerokość ×</span><span><input type="number" id="ratio" step="0.05" min="0.05" value="1"></span></div>
+      <div class="fld"><span>Dokładność uproszczenia</span><span><input type="number" id="tol" step="0.1" min="0.1" value="0.5"> <span class="u">mm</span></span></div>
+      <div class="row" style="margin-top:8px"><span class="note" style="margin:0">Przekrój:</span>
+        <div class="seg" id="segShape" role="group" aria-label="Kształt przekroju">
+          <button data-v="2" aria-pressed="false">Okrągły / elipsa</button><button data-v="5" aria-pressed="true">Prostokąt zaokr.</button><button data-v="20" aria-pressed="false">Prostokąt</button>
+        </div>
+      </div>
+      <div class="note" style="margin-top:8px">Butelka stoi zwykle dalej od aparatu niż miarka, więc wychodzi trochę za mała. Podaj znaną wysokość albo pojemność, żeby to skorygować.</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <section class="card imgcard" aria-label="Zdjęcie">
+      <div class="imghdr">
+        <div class="seg" id="segPhoto" role="group" aria-label="Zdjęcie">
+          <button data-v="front" aria-pressed="true">Przód (szerokość)</button><button data-v="side" aria-pressed="false">Bok (długość)</button>
+        </div>
+        <label class="btn sm">Wczytaj zdjęcie<input type="file" id="fileIn" accept="image/*" hidden></label>
+        <div class="seg" id="segMode" role="group" aria-label="Tryb klikania">
+          <button data-v="tape">Miarka</button><button data-v="base">Dno</button><button data-v="top">Wylot</button><button data-v="left">Lewa</button><button data-v="right">Prawa</button>
+        </div>
+        <span class="sp"></span>
+        <button class="btn sm" id="btnUndo" title="Cofnij (Ctrl+Z)">↶ Cofnij</button>
+        <button class="btn sm" id="btnFit" title="Dopasuj zdjęcie do okna">Dopasuj</button>
+        <button class="btn sm" id="btnClear" title="Usuń wszystkie punkty z tego zdjęcia">Wyczyść punkty</button>
+      </div>
+      <div class="stage" id="stage">
+        <canvas id="cv"></canvas>
+        <div class="drop" id="drop"><div><b>Wczytaj zdjęcie butelki z miarką</b>przycisk „Wczytaj zdjęcie”, przeciągnij plik tutaj albo wklej Ctrl+V</div></div>
+        <canvas class="loupe" id="loupe" width="170" height="170"></canvas>
+      </div>
+      <div class="hint" id="hint">–</div>
+      <div class="status"><span>Kursor: <b id="sY">–</b></span><span>Skala: <b id="sScale">–</b></span><span>Szerokość na tej wysokości: <b id="sW">–</b></span>
+        <span style="margin-left:auto">kółko: zoom · prawy przycisk / spacja + przeciąganie: przesuw · przeciągnij punkt: popraw · prawy klik na punkcie: usuń</span></div>
+    </section>
+
+    <div class="two">
+      <section class="card">
+        <h2>Lista punktów do symulatora</h2>
+        <textarea id="out" readonly aria-label="Lista punktów"></textarea>
+        <div class="row" style="margin-top:8px">
+          <button class="btn main" id="btnSend">Otwórz w symulatorze</button>
+          <button class="btn" id="btnCopy">Kopiuj listę</button>
+          <button class="btn" id="btnCsv">Pobierz CSV</button>
+          <span class="note" id="copyMsg"></span>
+        </div>
+        <div class="note" style="margin-top:6px">„Otwórz w symulatorze” ustawia profil i kształt przekroju w symulatorze (pozostałe parametry bez zmian). Listę można też wkleić polem „Wklej profil”.</div>
+      </section>
+      <section class="card">
+        <h2>Wynik</h2>
+        <div class="kv" id="kv"></div>
+        <div id="warns" style="margin-top:8px"></div>
+        <svg class="ch" id="chProf" viewBox="0 0 640 300" role="img" aria-label="Profil butelki" style="margin-top:8px"></svg>
+      </section>
+    </div>
+
+    <section class="card">
+      <details>
+        <summary>Jak to liczy</summary>
+        <ul>
+          <li><b>Miarka:</b> wartość w cm w funkcji położenia na zdjęciu jest interpolowana liniowo między klikniętymi kreskami (poza nimi ekstrapolowana). Kilka kresek kompensuje perspektywę: skala u góry i u dołu zdjęcia może się różnić.</li>
+          <li><b>Wysokość</b> punktu = odczyt miarki na jego wysokości minus odczyt na wysokości dna butelki. Dzięki temu nie ma znaczenia, że butelka stoi dalej od aparatu niż miarka i jej dno wypada wyżej na zdjęciu.</li>
+          <li><b>Szerokość</b> = odległość lewej i prawej krawędzi w pikselach × lokalna skala miarki (mm/px) na tej wysokości. Krawędzie między kliknięciami są interpolowane liniowo.</li>
+          <li><b>Odległość od aparatu:</b> butelka zwykle stoi dalej niż miarka, więc wszystkie wymiary wychodzą o kilka procent za małe. Znana wysokość skaluje wszystkie wymiary jednym współczynnikiem; znana pojemność skaluje szerokość i długość (√ stosunku pojemności).</li>
+          <li><b>Zdjęcie z boku</b> daje długość. Przy włączonym dopasowaniu jego skala jest dobrana tak, żeby wysokość butelki zgadzała się ze zdjęciem z przodu.</li>
+          <li><b>Wynik</b> to wymiary wewnętrzne (zewnętrzne minus 2 × ścianka), próbkowane co 0,5 mm i uproszczone algorytmem Douglasa-Peuckera z zadaną dokładnością. Pojemność liczona tak jak w symulatorze (superelipsa wybranego przekroju).</li>
+          <li>Zdjęcia nie opuszczają przeglądarki – wszystko liczy się lokalnie.</li>
+        </ul>
+      </details>
+    </section>
+  </main>
+</div>
+
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const fmt=(x,d=1)=>(x==null||!isFinite(x))?'–':x.toLocaleString('pl-PL',{minimumFractionDigits:d,maximumFractionDigits:d});
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const newPhoto=()=>({img:null,marks:[],base:null,top:null,left:[],right:[],view:null});
+const PH={front:newPhoto(),side:newPhoto()};
+let cur='front', mode='tape', shape=5;
+const undo=[];
+
+/* ---------- canvas & view ---------- */
+const cv=$('cv'), ctx=cv.getContext('2d'), stage=$('stage'), loupe=$('loupe'), lctx=loupe.getContext('2d');
+let dpr=1;
+function resize(){ dpr=Math.min(2,window.devicePixelRatio||1); cv.width=stage.clientWidth*dpr; cv.height=stage.clientHeight*dpr; if(P().img&&!P().view) fit(); draw(); }
+new ResizeObserver(resize).observe(stage);
+const P=()=>PH[cur];
+function fit(){ const p=P(); if(!p.img) return; const W=stage.clientWidth, H=stage.clientHeight; const z=Math.min(W/p.img.width,H/p.img.height)*0.96;
+  p.view={z, ox:(W-p.img.width*z)/2, oy:(H-p.img.height*z)/2}; draw(); }
+const toScr=(x,y)=>{ const v=P().view; return [x*v.z+v.ox, y*v.z+v.oy]; };
+const toImg=(sx,sy)=>{ const v=P().view; return [(sx-v.ox)/v.z, (sy-v.oy)/v.z]; };
+
+/* ---------- tape model ---------- */
+function tape(p){
+  const m=p.marks.filter(k=>isFinite(k.v)).slice().sort((a,b)=>a.y-b.y);
+  if(m.length<2) return null;
+  for(let i=1;i<m.length;i++) if(Math.abs(m[i].y-m[i-1].y)<1) return null;
+  const seg=y=>{ let i=0; while(i<m.length-2 && y>m[i+1].y) i++; return [m[i],m[i+1]]; };
+  return {
+    r:y=>{ const [a,b]=seg(y); return a.v+(b.v-a.v)*(y-a.y)/(b.y-a.y); },          // tape reading [cm]
+    s:y=>{ const [a,b]=seg(y); return Math.abs((b.v-a.v)*10/(b.y-a.y)); },           // mm per pixel
+  };
+}
+function polyX(poly,y){ // x of a polyline (points sorted by y) at y, clamped at the ends
+  if(!poly.length) return null; const q=poly.slice().sort((a,b)=>a.y-b.y);
+  if(y<=q[0].y) return q[0].x; if(y>=q[q.length-1].y) return q[q.length-1].x;
+  for(let i=1;i<q.length;i++) if(y<=q[i].y){ const a=q[i-1],b=q[i]; return a.x+(b.x-a.x)*(y-a.y)/((b.y-a.y)||1); }
+}
+// measurement of one photo: dense samples of (raw height mm, raw width mm)
+function measure(p){
+  const T=tape(p); if(!T||!p.base||p.left.length<1||p.right.length<1) return null;
+  const rb=T.r(p.base.y), up = T.r(p.base.y-50)>rb ? 1 : -1;
+  const hOf=y=>(T.r(y)-rb)*10*up;
+  const ys=[...p.left,...p.right].map(q=>q.y); if(p.top) ys.push(p.top.y);
+  const yTop=Math.min(...ys), yBot=p.base.y;
+  const Htop = p.top ? hOf(p.top.y) : hOf(yTop);
+  const samples=[];
+  for(let y=yBot; y>=yTop-0.01; y-=1){ const h=hOf(y); if(h<-0.01) continue; const xl=polyX(p.left,y), xr=polyX(p.right,y); samples.push([h, Math.abs(xr-xl)*T.s(y)]); }
+  if(samples.length<2) return null;
+  samples.sort((a,b)=>a[0]-b[0]);
+  return {Htop, samples, hOf, T};
+}
+function interp(samples,h){ if(h<=samples[0][0]) return samples[0][1]; const n=samples.length; if(h>=samples[n-1][0]) return samples[n-1][1];
+  let lo=0,hi=n-1; while(hi-lo>1){ const m=(lo+hi)>>1; if(samples[m][0]<h) lo=m; else hi=m; } const a=samples[lo],b=samples[hi]; return a[1]+(b[1]-a[1])*(h-a[0])/((b[0]-a[0])||1); }
+
+/* ---------- area factor (same as simulator) ---------- */
+function areaFactor(n){ let a=0; const N=2000, pts=[]; for(let i=0;i<N;i++){ const t=i/N*2*Math.PI,c=Math.cos(t),s=Math.sin(t); pts.push([Math.sign(c)*Math.pow(Math.abs(c),2/n),Math.sign(s)*Math.pow(Math.abs(s),2/n)]); }
+  for(let i=0;i<N;i++){ const p=pts[i],q=pts[(i+1)%N]; a+=p[0]*q[1]-q[0]*p[1]; } return Math.abs(a)/8; }
+function volume(prof,k){ let v=0; for(let i=1;i<prof.length;i++){ const a=prof[i-1],b=prof[i],n=20,dh=(b[0]-a[0])/n;
+  for(let j=0;j<n;j++){ const f=(j+.5)/n; v+=k*(a[1]+(b[1]-a[1])*f)*(a[2]+(b[2]-a[2])*f)*dh; } } return v/1000; }
+// Douglas-Peucker on points [h,w,l]: keeps points where w or l deviates more than tol from the chord
+function simplify(pts,tol){
+  const keep=new Array(pts.length).fill(false); keep[0]=keep[pts.length-1]=true;
+  const rec=(a,b)=>{ let worst=-1,wi=-1; for(let i=a+1;i<b;i++){ const f=(pts[i][0]-pts[a][0])/((pts[b][0]-pts[a][0])||1);
+      const e=Math.max(Math.abs(pts[i][1]-(pts[a][1]+(pts[b][1]-pts[a][1])*f)), Math.abs(pts[i][2]-(pts[a][2]+(pts[b][2]-pts[a][2])*f)));
+      if(e>worst){worst=e;wi=i;} }
+    if(worst>tol){ keep[wi]=true; rec(a,wi); rec(wi,b); } };
+  rec(0,pts.length-1); return pts.filter((_,i)=>keep[i]);
+}
+const r05=x=>Math.round(x*2)/2;
+
+/* ---------- result ---------- */
+let result=null;
+function compute(){
+  const F=measure(PH.front), S=measure(PH.side);
+  const W=[]; result=null;
+  const num=id=>{ const v=parseFloat(String($(id).value).replace(',','.')); return isFinite(v)&&v>0?v:null; };
+  const wall=Math.max(0, parseFloat($('wall').value)||0), knownH=num('knownH'), knownV=num('knownV'), ratio=num('ratio')||1, tol=num('tol')||0.5;
+  if(!F){ render(null,['Zdjęcie z przodu: potrzebne co najmniej 2 kreski miarki, dno oraz punkty lewej i prawej krawędzi.']); return; }
+  const kF = knownH ? knownH/F.Htop : 1;
+  const H = F.Htop*kF;
+  let kS=null;
+  if(S){ kS = $('alignSide').checked ? H/S.Htop : (knownH ? knownH/S.Htop : 1);
+    const dif=Math.abs(S.Htop*(knownH?knownH/F.Htop:1)-H)/H; if(!$('alignSide').checked && dif>0.03) W.push(`Wysokości z obu zdjęć różnią się o ${fmt(dif*100,1)} % – sprawdź dno i wylot albo włącz dopasowanie.`); }
+  // dense profile every 0.5 mm (outer dimensions), then inner, then simplify
+  const pts=[];
+  for(let h=0; h<=H+1e-6; h+=0.5){
+    const w=interp(F.samples,h/kF)*kF;
+    const l= S ? interp(S.samples,h/kS)*kS : w*ratio;
+    pts.push([h, w, l]);
+  }
+  if(pts[pts.length-1][0]<H-1e-6){ pts.push([H, interp(F.samples,H/kF)*kF, S?interp(S.samples,H/kS)*kS:interp(F.samples,H/kF)*kF*ratio]); }
+  let inner=pts.map(([h,w,l])=>[h, Math.max(0.5,w-2*wall), Math.max(0.5,l-2*wall)]);
+  const k=areaFactor(shape);
+  const V0=volume(inner,k);
+  let c=1; if(knownV){ c=Math.sqrt(knownV/V0); inner=inner.map(([h,w,l])=>[h,w*c,l*c]); }
+  let prof=simplify(inner,tol).map(([h,w,l])=>[r05(h),r05(w),r05(l)]);
+  prof=prof.filter((p,i)=>i===0||p[0]>prof[i-1][0]);
+  const V=volume(prof,k);
+  if(!S) W.push(`Brak zdjęcia z boku – długość = szerokość × ${fmt(ratio,2)}.`);
+  if(!PH.front.top) W.push('Nie zaznaczono wylotu na zdjęciu z przodu – wysokość = najwyższy punkt krawędzi.');
+  if(knownV && Math.abs(c-1)>0.08) W.push(`Skalowanie do znanej pojemności zmienia szerokość i długość o ${fmt((c-1)*100,1)} % – sprawdź kalibrację miarki.`);
+  if(tape(PH.front) && PH.front.marks.filter(m=>isFinite(m.v)).length<3) W.push('Tylko 2 kreski miarki na zdjęciu z przodu – dodaj kreski u góry i u dołu, żeby skompensować perspektywę.');
+  result={prof,H,V,V0:V0*(knownV?c*c:1),kF,kS,c,wall,S:!!S};
+  render(result,W);
+}
+function render(r,W){
+  $('warns').innerHTML=W.map(w=>`<div class="warn">${w}</div>`).join('');
+  if(!r){ $('out').value=''; $('kv').innerHTML=''; $('chProf').innerHTML=''; ['btnSend','btnCopy','btnCsv'].forEach(b=>$(b).disabled=true); return; }
+  ['btnSend','btnCopy','btnCsv'].forEach(b=>$(b).disabled=false);
+  $('out').value=['wysokość; szerokość; długość',...r.prof.map(p=>p.map(v=>String(v).replace('.',',')).join('; '))].join('\n');
+  const maxW=Math.max(...r.prof.map(p=>p[1])), maxL=Math.max(...r.prof.map(p=>p[2]));
+  $('kv').innerHTML=`<span>Wysokość (wylot)</span><b>${fmt(r.H,1)} mm</b><span>Maks. szerokość / długość (wewn.)</span><b>${fmt(maxW,1)} / ${fmt(maxL,1)} mm</b>
+    <span>Pojemność pod wylot</span><b>${fmt(r.V,0)} ml</b><span>Liczba punktów</span><b>${r.prof.length}</b>
+    <span>Korekta skali przód / bok</span><b>${fmt(r.kF,3)} / ${r.S?fmt(r.kS,3):'–'}</b>${r.c!==1?`<span>Skala do znanej pojemności</span><b>${fmt(r.c,3)}</b>`:''}`;
+  drawProfile(r);
+}
+function drawProfile(r){
+  const p=r.prof, H=r.H, W=640, Hh=300, T=12, B=26, cx=W/2, wmax=Math.max(...p.map(q=>Math.max(q[1],q[2])));
+  const sc=Math.min((Hh-T-B)/H,(W/2-70)/(wmax/2+5)), Y=h=>Hh-B-h*sc;
+  const path=(j,sg)=>'M'+p.map(q=>`${cx+sg*q[j]/2*sc},${Y(q[0])}`).join('L')+'L'+[...p].reverse().map(q=>`${cx},${Y(q[0])}`).join('L')+'Z';
+  let s=`<line x1="${cx}" x2="${cx}" y1="${T}" y2="${Hh-B}" stroke="var(--line)"/>`;
+  s+=`<path d="${path(1,-1)}" fill="#eef1f4" stroke="#6b6e76" stroke-width="1.2"/><path d="${path(2,1)}" fill="#eef1f4" stroke="#6b6e76" stroke-width="1.2"/>`;
+  for(const q of p) s+=`<circle cx="${cx-q[1]/2*sc}" cy="${Y(q[0])}" r="2.5" fill="var(--accent)"><title>h ${fmt(q[0],1)} mm · szer. ${fmt(q[1],1)} mm</title></circle><circle cx="${cx+q[2]/2*sc}" cy="${Y(q[0])}" r="2.5" fill="var(--accent)"><title>h ${fmt(q[0],1)} mm · dł. ${fmt(q[2],1)} mm</title></circle>`;
+  for(let v=0; v<=H; v+= H>200?50:25) s+=`<text x="44" y="${Y(v)+3.5}" text-anchor="end">${fmt(v,0)}</text><line x1="48" x2="54" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line-2)"/>`;
+  s+=`<text x="${cx-8}" y="${Hh-8}" text-anchor="end">← szerokość</text><text x="${cx+8}" y="${Hh-8}">długość →</text><text x="48" y="${T+4}">h [mm]</text>`;
+  $('chProf').innerHTML=s;
+}
+
+/* ---------- drawing ---------- */
+const COL={tape:'#f29100',base:'#1f8fb5',top:'#1f8fb5',left:'#e5007d',right:'#e5007d'};
+function draw(){
+  const p=P(); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,cv.width,cv.height);
+  $('drop').style.display=p.img?'none':'';
+  if(!p.img){ updateUI(); return; }
+  const v=p.view; ctx.imageSmoothingQuality='high'; ctx.drawImage(p.img, v.ox, v.oy, p.img.width*v.z, p.img.height*v.z);
+  const W=stage.clientWidth;
+  // tape marks
+  ctx.font='600 12px JetBrains Mono, monospace'; ctx.textBaseline='middle';
+  for(const m of p.marks){ const [x,y]=toScr(m.x,m.y); ctx.strokeStyle=COL.tape; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(x-14,y); ctx.lineTo(x+14,y); ctx.stroke();
+    dot(x,y,COL.tape); label(isFinite(m.v)?`${fmt(m.v,1)} cm`:'? cm', x+18, y, isFinite(m.v)?COL.tape:'#c00'); }
+  // base / top lines
+  for(const k of ['base','top']){ const q=p[k]; if(!q) continue; const [x,y]=toScr(q.x,q.y);
+    ctx.strokeStyle=COL[k]; ctx.lineWidth=1.5; ctx.setLineDash([6,4]); ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); ctx.setLineDash([]);
+    dot(x,y,COL[k]); label(k==='base'?'dno':'wylot', x+10, y-10, COL[k]); }
+  // contours
+  for(const k of ['left','right']){ const q=p[k].slice().sort((a,b)=>a.y-b.y); if(!q.length) continue;
+    ctx.strokeStyle=COL[k]; ctx.lineWidth=2; ctx.beginPath(); q.forEach((pt,i)=>{ const [x,y]=toScr(pt.x,pt.y); i?ctx.lineTo(x,y):ctx.moveTo(x,y); }); ctx.stroke();
+    q.forEach(pt=>{ const [x,y]=toScr(pt.x,pt.y); dot(x,y,COL[k]); }); }
+  // width lines at contour heights
+  const m=measure(p);
+  if(m){ ctx.strokeStyle='rgba(31,143,181,.55)'; ctx.lineWidth=1;
+    for(const pt of [...p.left,...p.right]){ const xl=polyX(p.left,pt.y), xr=polyX(p.right,pt.y); const [a,y]=toScr(xl,pt.y), [b]=toScr(xr,pt.y); ctx.beginPath(); ctx.moveTo(a,y); ctx.lineTo(b,y); ctx.stroke(); } }
+  updateUI();
+}
+function dot(x,y,c){ ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(x,y,5,0,7); ctx.fill(); ctx.fillStyle=c; ctx.beginPath(); ctx.arc(x,y,3.2,0,7); ctx.fill(); }
+function label(t,x,y,c){ ctx.font='600 12px JetBrains Mono, monospace'; const w=ctx.measureText(t).width; ctx.fillStyle='rgba(255,255,255,.85)'; ctx.fillRect(x-3,y-9,w+6,18); ctx.fillStyle=c; ctx.fillText(t,x,y+1); }
+
+/* ---------- steps / hints ---------- */
+const HINT={
+  load:'Wczytaj zdjęcie: przycisk „Wczytaj zdjęcie”, przeciągnij plik albo wklej Ctrl+V.',
+  tape:'Kliknij kreskę na miarce i wpisz jej wartość w cm po lewej. Dodaj 3–5 kresek na całej wysokości butelki (np. 0, 10, 20, 30).',
+  base:'Kliknij dno butelki – punkt styku z podłożem (środek podstawy).',
+  top:'Kliknij górną krawędź wylotu szyjki (bez nakrętki – jeśli jest zakręcona, oszacuj).',
+  left:'Klikaj lewą krawędź butelki od dna do wylotu: w każdym miejscu, gdzie zmienia się kształt (początek i koniec ramienia, szyjka).',
+  right:'Klikaj prawą krawędź od dna do wylotu – tak jak lewą.',
+};
+function stepDone(k,p){ switch(k){ case 'load':return !!p.img; case 'tape':return !!tape(p); case 'base':return !!p.base; case 'top':return !!p.top; case 'left':return p.left.length>=2; case 'right':return p.right.length>=2; } }
+function updateUI(){
+  const p=P();
+  $('stepPhoto').textContent = cur==='front'?'przód':'bok';
+  document.querySelectorAll('#steps li').forEach(li=>{ li.classList.toggle('done',stepDone(li.dataset.m,p)); li.setAttribute('aria-current', (p.img?mode:'load')===li.dataset.m); });
+  document.querySelectorAll('#segMode button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===mode));
+  $('hint').textContent = HINT[p.img?mode:'load'];
+  // marks table
+  $('marksBox').style.display = p.marks.length ? '' : 'none';
+  const tb=$('marksBody'); const sorted=p.marks.map((m,i)=>({m,i})).sort((a,b)=>a.m.y-b.m.y);
+  if(tb.dataset.sig!==sorted.map(o=>o.i+':'+o.m.v).join(',')+cur){
+    tb.innerHTML=sorted.map(({m,i})=>`<tr><td class="note">kreska ${i+1}</td><td><input type="number" step="0.5" data-i="${i}" value="${isFinite(m.v)?m.v:''}" class="${isFinite(m.v)?'':'need'}" aria-label="Wartość kreski ${i+1} w cm"> <span class="note">cm</span></td><td><button class="del" data-i="${i}" aria-label="Usuń kreskę ${i+1}">×</button></td></tr>`).join('');
+    tb.dataset.sig=sorted.map(o=>o.i+':'+o.m.v).join(',')+cur;
+    tb.querySelectorAll('input').forEach(inp=>inp.addEventListener('change',()=>{ const v=parseFloat(inp.value.replace(',','.')); pushUndo(); p.marks[+inp.dataset.i].v=isFinite(v)?v:NaN; tb.dataset.sig=''; changed(); }));
+    tb.querySelectorAll('.del').forEach(b=>b.addEventListener('click',()=>{ pushUndo(); p.marks.splice(+b.dataset.i,1); tb.dataset.sig=''; changed(); }));
+  }
+  const T=tape(p); $('sScale').textContent = T ? `${fmt(1/T.s(p.img?p.img.height/2:0),2)} px/mm (środek zdjęcia)` : 'brak kalibracji';
+}
+function changed(){ draw(); compute(); }
+
+/* ---------- interaction ---------- */
+function pushUndo(){ undo.push(JSON.stringify({cur, d:{front:strip(PH.front),side:strip(PH.side)}})); if(undo.length>100) undo.shift(); }
+const strip=p=>({marks:p.marks,base:p.base,top:p.top,left:p.left,right:p.right});
+function doUndo(){ const s=undo.pop(); if(!s) return; const o=JSON.parse(s); for(const k of ['front','side']) Object.assign(PH[k],o.d[k]); PH.front.marks.forEach(m=>{ if(m.v===null) m.v=NaN; }); PH.side.marks.forEach(m=>{ if(m.v===null) m.v=NaN; }); $('marksBody').dataset.sig=''; changed(); }
+
+function guessMark(p,y){ // propose the next tape value from the existing calibration
+  const T=tape(p); if(!T) return NaN; return Math.round(T.r(y)*2)/2;
+}
+function hit(sx,sy){ const p=P(); let best=null, bd=10;
+  const test=(arr,key,idx)=>{ const [x,y]=toScr(arr.x,arr.y); const d=Math.hypot(x-sx,y-sy); if(d<bd){bd=d;best={key,idx};} };
+  p.marks.forEach((m,i)=>test(m,'marks',i)); p.left.forEach((m,i)=>test(m,'left',i)); p.right.forEach((m,i)=>test(m,'right',i));
+  if(p.base) test(p.base,'base'); if(p.top) test(p.top,'top'); return best; }
+function getPt(h){ const p=P(); return h.idx==null ? p[h.key] : p[h.key][h.idx]; }
+
+let drag=null, pan=null, space=false, last=null;
+stage.addEventListener('contextmenu',e=>e.preventDefault());
+stage.addEventListener('pointerdown',e=>{
+  const p=P(); if(!p.img) return; stage.setPointerCapture(e.pointerId);
+  const r=stage.getBoundingClientRect(), sx=e.clientX-r.left, sy=e.clientY-r.top;
+  const h=hit(sx,sy);
+  if(e.button===2 && h){ pushUndo(); if(h.idx==null) p[h.key]=null; else p[h.key].splice(h.idx,1); $('marksBody').dataset.sig=''; changed(); return; }
+  if(e.button===2 || e.button===1 || space){ pan={sx,sy,ox:p.view.ox,oy:p.view.oy}; return; }
+  if(e.button!==0) return;
+  if(h){ pushUndo(); drag=h; return; }
+  const [ix,iy]=toImg(sx,sy); if(ix<0||iy<0||ix>p.img.width||iy>p.img.height) return;
+  pushUndo();
+  if(mode==='tape'){ p.marks.push({x:ix,y:iy,v:guessMark(p,iy)}); $('marksBody').dataset.sig='';
+    setTimeout(()=>{ const inp=[...document.querySelectorAll('#marksBody input')].find(i=>+i.dataset.i===p.marks.length-1); if(inp&&!isFinite(p.marks[p.marks.length-1].v)) inp.focus(); },0); }
+  else if(mode==='base'||mode==='top'){ p[mode]={x:ix,y:iy}; if(mode==='base'&&!p.top) mode='top'; else if(mode==='top'&&!p.left.length) mode='left'; }
+  else p[mode].push({x:ix,y:iy});
+  changed();
+});
+stage.addEventListener('pointermove',e=>{
+  const p=P(); if(!p.img) return; const r=stage.getBoundingClientRect(), sx=e.clientX-r.left, sy=e.clientY-r.top; last=[sx,sy];
+  if(pan){ p.view.ox=pan.ox+sx-pan.sx; p.view.oy=pan.oy+sy-pan.sy; draw(); return; }
+  const [ix,iy]=toImg(sx,sy);
+  if(drag){ const q=getPt(drag); q.x=ix; q.y=iy; draw(); }
+  drawLoupe(sx,sy); status(iy);
+});
+stage.addEventListener('pointerup',()=>{ if(drag){ drag=null; compute(); } pan=null; });
+stage.addEventListener('pointerleave',()=>{ loupe.style.display='none'; });
+stage.addEventListener('wheel',e=>{ const p=P(); if(!p.img) return; e.preventDefault(); const r=stage.getBoundingClientRect(), sx=e.clientX-r.left, sy=e.clientY-r.top;
+  const [ix,iy]=toImg(sx,sy); const f=Math.exp(-e.deltaY*0.0015); p.view.z=clamp(p.view.z*f,0.05,20); p.view.ox=sx-ix*p.view.z; p.view.oy=sy-iy*p.view.z; draw(); drawLoupe(sx,sy); },{passive:false});
+window.addEventListener('keydown',e=>{ if(e.code==='Space' && e.target===document.body){ space=true; e.preventDefault(); }
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z' && !(e.target instanceof HTMLInputElement)){ e.preventDefault(); doUndo(); } });
+window.addEventListener('keyup',e=>{ if(e.code==='Space') space=false; });
+
+function drawLoupe(sx,sy){
+  const p=P(); if(!p.img) return; loupe.style.display='block';
+  // keep the loupe away from the cursor
+  loupe.style.left = sx > stage.clientWidth-200 && sy < 200 ? '10px' : ''; loupe.style.right = loupe.style.left ? '' : '10px';
+  const [ix,iy]=toImg(sx,sy), mag=4*p.view.z, s=170/mag;
+  lctx.imageSmoothingEnabled=false; lctx.fillStyle='#e9e9ec'; lctx.fillRect(0,0,170,170);
+  lctx.drawImage(p.img, ix-s/2, iy-s/2, s, s, 0, 0, 170, 170);
+  lctx.strokeStyle='rgba(229,0,125,.9)'; lctx.lineWidth=1; lctx.beginPath(); lctx.moveTo(85,0); lctx.lineTo(85,170); lctx.moveTo(0,85); lctx.lineTo(170,85); lctx.stroke();
+}
+function status(iy){
+  const p=P(), m=measure(p), T=tape(p);
+  if(T && p.base){ const rb=T.r(p.base.y), up=T.r(p.base.y-50)>rb?1:-1; $('sY').textContent=`h = ${fmt((T.r(iy)-rb)*10*up,1)} mm (miarka ${fmt(T.r(iy),1)} cm)`; }
+  else if(T) $('sY').textContent=`miarka ${fmt(T.r(iy),1)} cm`; else $('sY').textContent='–';
+  if(m && p.left.length && p.right.length){ const xl=polyX(p.left,iy), xr=polyX(p.right,iy); $('sW').textContent=`${fmt(Math.abs(xr-xl)*T.s(iy),1)} mm (zewn., bez korekt)`; } else $('sW').textContent='–';
+}
+
+/* ---------- loading images ---------- */
+function loadFile(file){
+  if(!file||!file.type.startsWith('image/')) return;
+  const url=URL.createObjectURL(file), img=new Image();
+  img.onload=()=>{ const p=P(); if(p.img && (p.marks.length||p.left.length) && !confirm('Zastąpić zdjęcie? Punkty na tym zdjęciu zostaną usunięte.')){ URL.revokeObjectURL(url); return; }
+    Object.assign(p,newPhoto(),{img}); mode='tape'; fit(); changed(); };
+  img.src=url;
+}
+$('fileIn').addEventListener('change',e=>{ loadFile(e.target.files[0]); e.target.value=''; });
+stage.addEventListener('dragover',e=>{ e.preventDefault(); });
+stage.addEventListener('drop',e=>{ e.preventDefault(); loadFile(e.dataTransfer.files[0]); });
+window.addEventListener('paste',e=>{ const it=[...(e.clipboardData?.items||[])].find(i=>i.type.startsWith('image/')); if(it){ e.preventDefault(); loadFile(it.getAsFile()); } });
+
+/* ---------- controls ---------- */
+function seg(id,cb){ $(id).querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{ $(id).querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b)); cb(b.dataset.v); })); }
+seg('segPhoto',v=>{ cur=v; mode = P().img ? (tape(P())?(P().base?(P().top?(P().left.length<2?'left':'right'):'top'):'base'):'tape') : 'tape'; $('marksBody').dataset.sig=''; loupe.style.display='none'; if(P().img&&!P().view) fit(); draw(); });
+seg('segMode',v=>{ mode=v; updateUI(); });
+seg('segShape',v=>{ shape=+v; compute(); });
+document.querySelectorAll('#steps li').forEach(li=>li.addEventListener('click',()=>{ if(li.dataset.m==='load'){ $('fileIn').click(); return; } if(P().img){ mode=li.dataset.m; updateUI(); } }));
+$('btnUndo').addEventListener('click',doUndo);
+$('btnFit').addEventListener('click',fit);
+$('btnClear').addEventListener('click',()=>{ const p=P(); if(!p.img) return; pushUndo(); Object.assign(p,{marks:[],base:null,top:null,left:[],right:[]}); mode='tape'; $('marksBody').dataset.sig=''; changed(); });
+['wall','knownH','knownV','ratio','tol','alignSide'].forEach(id=>$(id).addEventListener(id==='alignSide'?'change':'input',compute));
+$('btnCopy').addEventListener('click',async()=>{ try{ await navigator.clipboard.writeText($('out').value); $('copyMsg').textContent='Skopiowano.'; }catch(e){ $('out').select(); document.execCommand('copy'); $('copyMsg').textContent='Skopiowano.'; } setTimeout(()=>$('copyMsg').textContent='',2000); });
+$('btnCsv').addEventListener('click',()=>{ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob(['﻿'+$('out').value.replace(/; /g,';')],{type:'text/csv'})); a.download='profil_butelki.csv'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000); });
+$('btnSend').addEventListener('click',()=>{ if(!result) return; const data={shape, prof:result.prof};
+  window.open('index.html#profil='+encodeURIComponent(JSON.stringify(data)),'_blank'); });
+
+resize(); compute();
+</script>
+</body>
+</html>

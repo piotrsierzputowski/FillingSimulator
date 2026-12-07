@@ -196,7 +196,7 @@ details ul{color:var(--muted);font-size:12.5px;line-height:1.55;padding-left:18p
         <thead><tr><th>Wysokość<br>[mm]</th><th>Szerokość<br>[mm]</th><th>Długość<br>[mm]</th><th></th></tr></thead>
         <tbody id="profBody"></tbody>
       </table>
-      <div class="row"><button class="btn sm" id="btnAddRow">+ Dodaj punkt</button><button class="btn sm" id="btnPasteProf" aria-expanded="false" aria-controls="pasteBox">Wklej profil</button><span class="note" id="profInfo"></span></div>
+      <div class="row"><button class="btn sm" id="btnAddRow">+ Dodaj punkt</button><button class="btn sm" id="btnPasteProf" aria-expanded="false" aria-controls="pasteBox">Wklej profil</button><a class="btn sm" href="profil.html" target="_blank" rel="noopener" style="text-decoration:none;color:inherit" title="Wyznacz profil ze zdjęć butelki z miarką">Profil ze zdjęć</a><span class="note" id="profInfo"></span></div>
       <div id="pasteBox" hidden style="margin-top:8px">
         <textarea id="pasteText" rows="8" spellcheck="false" aria-label="Profil butelki do wklejenia" placeholder="wysokość; szerokość; długość&#10;0; 74; 55&#10;5; 80; 61&#10;190; 80; 61"></textarea>
         <div class="note" style="margin:4px 0 6px">Jeden punkt w wierszu: wysokość, szerokość, długość [mm]. Separator: średnik, tabulator (kopia z Excela) lub spacja; przecinek dziesiętny dozwolony. Wiersze bez trzech liczb (np. nagłówek) są pomijane. Pole startuje z bieżącym profilem.</div>
@@ -1053,6 +1053,16 @@ for(const id of ['chPos','chImm','chFlow','chVel']) $(id).addEventListener('clic
 
 let saved=null; try{ saved=JSON.parse(localStorage.getItem(LS)||'null'); }catch(e){}
 applyState(saved);
+// profile handed over by profil.html: index.html#profil={"shape":5,"prof":[[h,w,l],...]}
+(()=>{ const m=location.hash.match(/^#profil=(.+)$/); if(!m) return;
+  try{ const o=JSON.parse(decodeURIComponent(m[1]));
+    if(Array.isArray(o.prof) && o.prof.length>=2 && o.prof.every(r=>Array.isArray(r)&&r.length>=3&&r.slice(0,3).every(v=>isFinite(v)))){
+      S.prof=o.prof.map(r=>r.slice(0,3).map(Number)); if([2,5,20].includes(+o.shape)) S.shape=+o.shape;
+      segSet('segShape',S.shape); renderProfile(); setTimeout(save,300);
+    }
+  }catch(e){}
+  history.replaceState(null,'',location.pathname+location.search);
+})();
 init3D();
 recompute();
 setView('iso');

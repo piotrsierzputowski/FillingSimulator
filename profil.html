@@ -104,7 +104,15 @@ details summary{font-size:12px;font-weight:800;letter-spacing:.14em;text-transfo
     <div class="intro">
       <div class="eyebrow">Narzędzie · profil</div>
       <h1>Wymiary butelki z dwóch zdjęć</h1>
-      <div class="note">Zrób zdjęcie butelki z przodu i z boku z pionową miarką obok, aparat na wysokości środka butelki. Wczytaj zdjęcia, skalibruj miarkę i obrysuj krawędzie kliknięciami.</div>
+      <div class="note">Zrób zdjęcie butelki z przodu i z boku z pionową miarką obok, aparat na wysokości środka butelki. Wczytaj zdjęcia, skalibruj miarkę, zaznacz dno i wylot i użyj „Wykryj krawędzie”.</div>
+      <details class="note" style="margin-top:6px"><summary>Jak zrobić dobre zdjęcie</summary>
+        <ul style="margin:6px 0 0;padding-left:18px">
+          <li><b>Tło:</b> gładkie, matowe, jednolite i w kontraście do butelki – dla butelek przezroczystych, białych i jasnoszarych ciemne (czarny / granatowy karton, tkanina), dla ciemnych jasne (biała kartka, płyta). Bez tynku, napisów i krawędzi pudeł za butelką.</li>
+          <li><b>Miarka:</b> pionowo, 2–3 cm obok butelki (nie może jej dotykać), w tej samej odległości od aparatu co środek butelki; oprzyj ją o coś, żeby się nie pochylała do aparatu.</li>
+          <li><b>Aparat:</b> poziomo, na wysokości środka butelki, ok. 1 m od niej z lekkim zoomem (mniej perspektywy), cała butelka i miarka w kadrze.</li>
+          <li><b>Światło:</b> rozproszone, z przodu, bez mocnych cieni na tle i odblasków na krawędziach.</li>
+          <li>Butelka bez nakrętki, zdjęcie z przodu (szerokość) i z boku (długość) przy tym samym ustawieniu.</li>
+        </ul></details>
     </div>
     <div class="grp">
       <h2>Kroki – <span id="stepPhoto">przód</span></h2>
@@ -126,7 +134,7 @@ details summary{font-size:12px;font-weight:800;letter-spacing:.14em;text-transfo
       <div class="fld"><span>Znana pojemność pod wylot (opcja)</span><span><input type="number" id="knownV" step="1" min="0" placeholder="–"> <span class="u">ml</span></span></div>
       <label class="chk"><input type="checkbox" id="alignSide" checked><span>Dopasuj wysokość zdjęcia z boku do zdjęcia z przodu (skala boku = skala przodu)</span></label>
       <div class="fld"><span>Bez zdjęcia z boku: długość = szerokość ×</span><span><input type="number" id="ratio" step="0.05" min="0.05" value="1"></span></div>
-      <div class="fld"><span>Dokładność uproszczenia</span><span><input type="number" id="tol" step="0.1" min="0.1" value="0.5"> <span class="u">mm</span></span></div>
+      <div class="fld"><span>Dokładność uproszczenia</span><span><input type="number" id="tol" step="0.1" min="0.1" value="1"> <span class="u">mm</span></span></div>
       <div class="row" style="margin-top:8px"><span class="note" style="margin:0">Przekrój:</span>
         <div class="seg" id="segShape" role="group" aria-label="Kształt przekroju">
           <button data-v="2" aria-pressed="false">Okrągły / elipsa</button><button data-v="5" aria-pressed="true">Prostokąt zaokr.</button><button data-v="20" aria-pressed="false">Prostokąt</button>
@@ -271,25 +279,32 @@ function measure(p){
   const ys=[...p.left,...p.right].map(q=>q.y); if(p.top) ys.push(p.top.y);
   const yTop=Math.min(...ys), yBot=p.base.y;
   const Htop = p.top ? hOf(p.top.y) : hOf(yTop);
-  const samples=[];
-  for(let y=yBot; y>=yTop-0.01; y-=1){ const h=hOf(y); if(h<-0.01) continue; const xl=polyX(p.left,y), xr=polyX(p.right,y); samples.push([h, Math.abs(xr-xl)*T.s(y)]); }
-  if(samples.length<2) return null;
+  const rw=[];
+  for(let y=yBot; y>=yTop-0.01; y-=1){ const h=hOf(y); if(h<-0.01) continue; rw.push({y,h,xl:polyX(p.left,y),xr:polyX(p.right,y)}); }
+  if(rw.length<2) return null;
+  // reference axis = straight line through the section centres of the lower body (5-45 % of the height);
+  // this also cancels a slightly rotated camera. Offset = centre of the section relative to that axis.
+  const Hm=Math.max(...rw.map(r=>r.h)); let ref=rw.filter(r=>r.h>=0.05*Hm && r.h<=0.45*Hm); if(ref.length<5) ref=rw;
+  let n=ref.length, sy=0,sx=0,syy=0,sxy=0; for(const r of ref){ const x=(r.xl+r.xr)/2; sy+=r.y; sx+=x; syy+=r.y*r.y; sxy+=x*r.y; }
+  let b=(n*sxy-sx*sy)/((n*syy-sy*sy)||1), a=(sx-b*sy)/n;
+  if(!isFinite(b) || Math.abs(b)>0.05){ const xs=ref.map(r=>(r.xl+r.xr)/2).sort((u,v)=>u-v); b=0; a=xs[xs.length>>1]; }
+  const samples=rw.map(r=>[r.h, Math.abs(r.xr-r.xl)*T.s(r.y), ((r.xl+r.xr)/2-(a+b*r.y))*T.s(r.y)]);
   samples.sort((a,b)=>a[0]-b[0]);
   return {Htop, samples, hOf, T};
 }
-function interp(samples,h){ if(h<=samples[0][0]) return samples[0][1]; const n=samples.length; if(h>=samples[n-1][0]) return samples[n-1][1];
-  let lo=0,hi=n-1; while(hi-lo>1){ const m=(lo+hi)>>1; if(samples[m][0]<h) lo=m; else hi=m; } const a=samples[lo],b=samples[hi]; return a[1]+(b[1]-a[1])*(h-a[0])/((b[0]-a[0])||1); }
+function interp(samples,h,j=1){ if(h<=samples[0][0]) return samples[0][j]; const n=samples.length; if(h>=samples[n-1][0]) return samples[n-1][j];
+  let lo=0,hi=n-1; while(hi-lo>1){ const m=(lo+hi)>>1; if(samples[m][0]<h) lo=m; else hi=m; } const a=samples[lo],b=samples[hi]; return a[j]+(b[j]-a[j])*(h-a[0])/((b[0]-a[0])||1); }
 
 /* ---------- area factor (same as simulator) ---------- */
 function areaFactor(n){ let a=0; const N=2000, pts=[]; for(let i=0;i<N;i++){ const t=i/N*2*Math.PI,c=Math.cos(t),s=Math.sin(t); pts.push([Math.sign(c)*Math.pow(Math.abs(c),2/n),Math.sign(s)*Math.pow(Math.abs(s),2/n)]); }
   for(let i=0;i<N;i++){ const p=pts[i],q=pts[(i+1)%N]; a+=p[0]*q[1]-q[0]*p[1]; } return Math.abs(a)/8; }
 function volume(prof,k){ let v=0; for(let i=1;i<prof.length;i++){ const a=prof[i-1],b=prof[i],n=20,dh=(b[0]-a[0])/n;
   for(let j=0;j<n;j++){ const f=(j+.5)/n; v+=k*(a[1]+(b[1]-a[1])*f)*(a[2]+(b[2]-a[2])*f)*dh; } } return v/1000; }
-// Douglas-Peucker on points [h,w,l]: keeps points where w or l deviates more than tol from the chord
+// Douglas-Peucker on points [h,w,l,dx,dy]: keeps points where any value deviates more than tol from the chord
 function simplify(pts,tol){
   const keep=new Array(pts.length).fill(false); keep[0]=keep[pts.length-1]=true;
   const rec=(a,b)=>{ let worst=-1,wi=-1; for(let i=a+1;i<b;i++){ const f=(pts[i][0]-pts[a][0])/((pts[b][0]-pts[a][0])||1);
-      const e=Math.max(Math.abs(pts[i][1]-(pts[a][1]+(pts[b][1]-pts[a][1])*f)), Math.abs(pts[i][2]-(pts[a][2]+(pts[b][2]-pts[a][2])*f)));
+      let e=0; for(let j=1;j<pts[i].length;j++) e=Math.max(e,Math.abs(pts[i][j]-(pts[a][j]+(pts[b][j]-pts[a][j])*f)));
       if(e>worst){worst=e;wi=i;} }
     if(worst>tol){ keep[wi]=true; rec(a,wi); rec(wi,b); } };
   rec(0,pts.length-1); return pts.filter((_,i)=>keep[i]);
@@ -302,7 +317,7 @@ function compute(){
   const F=measure(PH.front), S=measure(PH.side);
   const W=[]; result=null;
   const num=id=>{ const v=parseFloat(String($(id).value).replace(',','.')); return isFinite(v)&&v>0?v:null; };
-  const wall=Math.max(0, parseFloat($('wall').value)||0), knownH=num('knownH'), knownV=num('knownV'), ratio=num('ratio')||1, tol=num('tol')||0.5;
+  const wall=Math.max(0, parseFloat($('wall').value)||0), knownH=num('knownH'), knownV=num('knownV'), ratio=num('ratio')||1, tol=num("tol")||1;
   if(!F){ render(null,['Zdjęcie z przodu: potrzebne co najmniej 2 kreski miarki, dno oraz punkty lewej i prawej krawędzi.']); return; }
   const kF = knownH ? knownH/F.Htop : 1;
   const H = F.Htop*kF;
@@ -311,17 +326,19 @@ function compute(){
     const dif=Math.abs(S.Htop*(knownH?knownH/F.Htop:1)-H)/H; if(!$('alignSide').checked && dif>0.03) W.push(`Wysokości z obu zdjęć różnią się o ${fmt(dif*100,1)} % – sprawdź dno i wylot albo włącz dopasowanie.`); }
   // dense profile every 0.5 mm (outer dimensions), then inner, then simplify
   const pts=[];
-  for(let h=0; h<=H+1e-6; h+=0.5){
-    const w=interp(F.samples,h/kF)*kF;
-    const l= S ? interp(S.samples,h/kS)*kS : w*ratio;
-    pts.push([h, w, l]);
-  }
-  if(pts[pts.length-1][0]<H-1e-6){ pts.push([H, interp(F.samples,H/kF)*kF, S?interp(S.samples,H/kS)*kS:interp(F.samples,H/kF)*kF*ratio]); }
-  let inner=pts.map(([h,w,l])=>[h, Math.max(0.5,w-2*wall), Math.max(0.5,l-2*wall)]);
+  const at=h=>{ const w=interp(F.samples,h/kF)*kF; return [h, w, S ? interp(S.samples,h/kS)*kS : w*ratio, interp(F.samples,h/kF,2)*kF, S ? interp(S.samples,h/kS,2)*kS : 0]; };
+  for(let h=0; h<=H+1e-6; h+=0.5) pts.push(at(h));
+  if(pts[pts.length-1][0]<H-1e-6) pts.push(at(H));
+  // moving median against contour noise: widths over ±1,5 mm of height, offsets over ±5 mm
+  { const src=pts.map(q=>q.slice()), md=(i,j,rad)=>{ const v=[]; for(let k=Math.max(0,i-rad);k<=Math.min(src.length-1,i+rad);k++) v.push(src[k][j]); v.sort((a,b)=>a-b); return v[v.length>>1]; };
+    pts.forEach((q,i)=>{ q[1]=md(i,1,3); q[2]=md(i,2,3); q[3]=md(i,3,10); q[4]=md(i,4,10); }); }
+  // offsets below 1 mm everywhere are measurement noise -> leave them out (0)
+  const useOff=[3,4].map(j=>Math.max(...pts.map(q=>Math.abs(q[j])))>=1);
+  let inner=pts.map(([h,w,l,dx,dy])=>[h, Math.max(0.5,w-2*wall), Math.max(0.5,l-2*wall), useOff[0]?dx:0, useOff[1]?dy:0]);
   const k=areaFactor(shape);
   const V0=volume(inner,k);
-  let c=1; if(knownV){ c=Math.sqrt(knownV/V0); inner=inner.map(([h,w,l])=>[h,w*c,l*c]); }
-  let prof=simplify(inner,tol).map(([h,w,l])=>[r05(h),r05(w),r05(l)]);
+  let c=1; if(knownV){ c=Math.sqrt(knownV/V0); inner=inner.map(([h,w,l,dx,dy])=>[h,w*c,l*c,dx*c,dy*c]); }
+  let prof=simplify(inner,tol).map(q=>q.map(r05));
   prof=prof.filter((p,i)=>i===0||p[0]>prof[i-1][0]);
   const V=volume(prof,k);
   if(!S) W.push(`Brak zdjęcia z boku – długość = szerokość × ${fmt(ratio,2)}.`);
@@ -329,18 +346,20 @@ function compute(){
   if(knownV && Math.abs(c-1)>0.08) W.push(`Skalowanie do znanej pojemności zmienia szerokość i długość o ${fmt((c-1)*100,1)} % – sprawdź kalibrację miarki.`);
   for(const [key,nm] of [['front','przodu'],['side','boku']]){ const q=PH[key], T=tape(q); if(!T) continue;
     const bad=T.res.filter(r=>Math.abs(r.mm)>3).sort((a,b)=>Math.abs(b.mm)-Math.abs(a.mm))[0];
-    if(bad) W.push(`Kreska ${fmt(bad.v,1)} cm na zdjęciu z ${nm} odbiega o ${fmt(bad.mm,1)} mm od pozostałych – sprawdź, czy kliknięta jest właściwa kreska i czy wartość się zgadza.`);
+    if(bad) W.push(`Kreska ${fmt(bad.v,1)} cm na zdjęciu z ${nm} odbiega o ${fmt(bad.mm,1)} mm od pozostałych – sprawdź, czy kliknięta jest właściwa kreska i czy wartość się zgadza. Jeśli tak, miarka nie stoi pionowo (pochyla się do aparatu) – ustaw ją pionowo przy butelce.`);
     const m=measure(q); if(m && q.top){ const ys=[...q.left,...q.right].map(t=>t.y); const hc=m.hOf(Math.min(...ys));
       if(m.Htop-hc>3) W.push(`Krawędzie na zdjęciu z ${nm} kończą się ${fmt(m.Htop-hc,0)} mm pod wylotem – powyżej szerokość jest przyjęta jak w najwyższym punkcie (szyjka będzie za szeroka). Obrysuj krawędzie do wylotu albo użyj „Wykryj krawędzie”.`); } }
   if(tape(PH.front) && PH.front.marks.filter(m=>isFinite(m.v)).length<3) W.push('Tylko 2 kreski miarki na zdjęciu z przodu – dodaj kreski u góry i u dołu, żeby skompensować perspektywę.');
-  result={prof,H,V,V0:V0*(knownV?c*c:1),kF,kS,c,wall,S:!!S};
+  const off=prof.some(q=>q[3]||q[4]);
+  if(off){ const mx=Math.max(...prof.map(q=>Math.max(Math.abs(q[3]),Math.abs(q[4])))); W.push(`Wykryto przesunięcie osi do ${fmt(mx,1)} mm (szyjka / korpus nie w jednej osi). Przesunięcia są w kolumnach 4 i 5; odniesieniem jest oś dolnej części korpusu.`); }
+  result={prof,H,V,V0:V0*(knownV?c*c:1),kF,kS,c,wall,S:!!S,off};
   render(result,W);
 }
 function render(r,W){
   $('warns').innerHTML=W.map(w=>`<div class="warn">${w}</div>`).join('');
   if(!r){ $('out').value=''; $('kv').innerHTML=''; $('chProf').innerHTML=''; ['btnSend','btnCopy','btnCsv'].forEach(b=>$(b).disabled=true); return; }
   ['btnSend','btnCopy','btnCsv'].forEach(b=>$(b).disabled=false);
-  $('out').value=['wysokość; szerokość; długość',...r.prof.map(p=>p.map(v=>String(v).replace('.',',')).join('; '))].join('\n');
+  $('out').value=[r.off?'wysokość; szerokość; długość; przes. szer.; przes. dł.':'wysokość; szerokość; długość',...r.prof.map(p=>p.slice(0,r.off?5:3).map(v=>String(v).replace('.',',')).join('; '))].join('\n');
   const maxW=Math.max(...r.prof.map(p=>p[1])), maxL=Math.max(...r.prof.map(p=>p[2]));
   $('kv').innerHTML=`<span>Wysokość (wylot)</span><b>${fmt(r.H,1)} mm</b><span>Maks. szerokość / długość (wewn.)</span><b>${fmt(maxW,1)} / ${fmt(maxL,1)} mm</b>
     <span>Pojemność pod wylot</span><b>${fmt(r.V,0)} ml</b><span>Liczba punktów</span><b>${r.prof.length}</b>
@@ -350,10 +369,11 @@ function render(r,W){
 function drawProfile(r){
   const p=r.prof, H=r.H, W=640, Hh=300, T=12, B=26, cx=W/2, wmax=Math.max(...p.map(q=>Math.max(q[1],q[2])));
   const sc=Math.min((Hh-T-B)/H,(W/2-70)/(wmax/2+5)), Y=h=>Hh-B-h*sc;
-  const path=(j,sg)=>'M'+p.map(q=>`${cx+sg*q[j]/2*sc},${Y(q[0])}`).join('L')+'L'+[...p].reverse().map(q=>`${cx},${Y(q[0])}`).join('L')+'Z';
+  const X=(q,sg)=>cx+(sg<0 ? -(q[1]/2-q[3]) : (q[2]/2+q[4]))*sc;
+  const path=(j,sg)=>'M'+p.map(q=>`${X(q,sg)},${Y(q[0])}`).join('L')+'L'+[...p].reverse().map(q=>`${cx},${Y(q[0])}`).join('L')+'Z';
   let s=`<line x1="${cx}" x2="${cx}" y1="${T}" y2="${Hh-B}" stroke="var(--line)"/>`;
   s+=`<path d="${path(1,-1)}" fill="#eef1f4" stroke="#6b6e76" stroke-width="1.2"/><path d="${path(2,1)}" fill="#eef1f4" stroke="#6b6e76" stroke-width="1.2"/>`;
-  for(const q of p) s+=`<circle cx="${cx-q[1]/2*sc}" cy="${Y(q[0])}" r="2.5" fill="var(--accent)"><title>h ${fmt(q[0],1)} mm · szer. ${fmt(q[1],1)} mm</title></circle><circle cx="${cx+q[2]/2*sc}" cy="${Y(q[0])}" r="2.5" fill="var(--accent)"><title>h ${fmt(q[0],1)} mm · dł. ${fmt(q[2],1)} mm</title></circle>`;
+  for(const q of p) s+=`<circle cx="${X(q,-1)}" cy="${Y(q[0])}" r="2.5" fill="var(--accent)"><title>h ${fmt(q[0],1)} mm · szer. ${fmt(q[1],1)} mm${q[3]?` · przes. ${fmt(q[3],1)} mm`:''}</title></circle><circle cx="${X(q,1)}" cy="${Y(q[0])}" r="2.5" fill="var(--accent)"><title>h ${fmt(q[0],1)} mm · dł. ${fmt(q[2],1)} mm${q[4]?` · przes. ${fmt(q[4],1)} mm`:''}</title></circle>`;
   for(let v=0; v<=H; v+= H>200?50:25) s+=`<text x="44" y="${Y(v)+3.5}" text-anchor="end">${fmt(v,0)}</text><line x1="48" x2="54" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line-2)"/>`;
   s+=`<text x="${cx-8}" y="${Hh-8}" text-anchor="end">← szerokość</text><text x="${cx+8}" y="${Hh-8}">długość →</text><text x="48" y="${T+4}">h [mm]</text>`;
   $('chProf').innerHTML=s;
@@ -488,13 +508,13 @@ function status(iy){
 }
 
 /* ---------- automatic edge detection ----------
-   Between the base and the top: horizontal colour gradient (Sobel x). A bottle is symmetric, so
-   the search looks for PAIRS of edges at the same distance w from the bottle axis (line through the
-   clicked base and top). Dynamic programming finds w(y) from the base row to the top row that collects
-   strong edges on both sides at once and changes by at most a few pixels per row – one-sided edges
-   (tape, box corner, label, dip tube) don't pair up and are ignored. Then each side is snapped to the
-   strongest gradient nearby, the axis is re-fitted through the midpoints and the search runs again.
-   Points clicked by hand (not the detected ones) are anchors the result must pass through. */
+   Between the base and the top: horizontal colour gradient (Sobel x). A bottle section is symmetric
+   about its own centre, so the search looks for PAIRS of edges at the same distance w from a centre
+   c(y). Dynamic programming over (centre offset, half-width) finds, from the base row to the top row,
+   the path that collects strong edges on both sides at once; w may change a few px per row and the
+   centre 1 px per row, so a neck shifted against the body is followed. One-sided edges (tape, box
+   corner, label, dip tube) don't pair up and are ignored. The search runs on a reduced grid, then each
+   side is snapped to the strongest gradient nearby. Hand-clicked points pull the path towards them. */
 function workImg(p){ // working copy, longest side <= 1600 px
   if(p.work) return p.work;
   const f=Math.min(1,1600/Math.max(p.img.width,p.img.height)); let L=0; while(L+1<p.lv.length && p.lv[L+1].width>=p.img.width*f-1) L++;
@@ -507,54 +527,53 @@ function detectEdges(){
   if(!p.base||!p.top){ mode=p.base?'top':'base'; msg='Do wykrywania krawędzi zaznacz najpierw dno i wylot (środek butelki).'; updateUI(); return; }
   const {W,H,f,d}=workImg(p);
   const yB=Math.min(H-2,Math.round(p.base.y*f)), yT=Math.max(1,Math.round(p.top.y*f)), rows=yB-yT+1; if(rows<10) return;
-  let ax=(p.base.x+p.top.x)/2*f, bx=(p.top.x-p.base.x)/(p.top.y-p.base.y); // axis: x = ax + bx*(y - yMid)
-  const yM=(yB+yT)/2, xc=k=>ax+bx*(yT+k-yM);
-  const half=Math.min(Math.round(0.6*rows), W/2|0), R=Math.max(2,Math.round(W*0.004));
-  // keep away from a vertical tape beside the bottle: stop ~15 mm past the clicked tape marks
-  const T=tape(p); let limL=1, limR=W-2;
-  if(T && p.marks.length){ const mx=p.marks.reduce((s,m)=>s+m.x,0)/p.marks.length*f, pad=15/T.s(p.img.height/2)*f;
-    if(mx<ax) limL=Math.max(limL,Math.round(mx+pad)); else limR=Math.min(limR,Math.round(mx-pad)); }
+  const ax=y=>(p.base.x+(p.top.x-p.base.x)*(y/f-p.base.y)/(p.top.y-p.base.y))*f; // line base -> top (working px)
   // |Gx| summed over R,G,B
   const G=new Float32Array(rows*W), I=(x,y,c)=>d[(y*W+x)*4+c];
   for(let r=0;r<rows;r++){ const y=yT+r; for(let x=1;x<W-1;x++){ let s=0;
     for(let c=0;c<3;c++) s+=Math.abs(I(x+1,y-1,c)+2*I(x+1,y,c)+I(x+1,y+1,c)-I(x-1,y-1,c)-2*I(x-1,y,c)-I(x-1,y+1,c));
     G[r*W+x]=s; } }
-  const smp=[]; for(let r=0;r<rows;r+=3){ const c=xc(r); for(let x=Math.max(1,Math.round(c-half));x<Math.min(W-1,c+half);x+=2) smp.push(G[r*W+x]); }
-  smp.sort((a,b)=>a-b); const p95=smp[Math.floor(smp.length*0.95)]||1;
-  // edge strength 0..1, widened by R px so a slightly off axis still pairs the edges
-  const E=new Float32Array(rows*W);
-  for(let r=0;r<rows;r++) for(let x=0;x<W;x++){ let m=0; for(let j=Math.max(0,x-R);j<=Math.min(W-1,x+R);j++) m=Math.max(m,G[r*W+j]); const n=m/p95; E[r*W+x]=n<0.1?0:Math.min(1,(n-0.1)/0.35); }
-  const manual=s=>p[s].filter(q=>!q.a).map(q=>({k:Math.round(q.y*f)-yT, x:q.x*f})).filter(q=>q.k>=0&&q.k<rows);
-  const anL=manual('left'), anR=manual('right');
-  let Lx, Rx;
-  for(let it=0; it<2; it++){
-    const K=3, pen=0.05, back=new Int8Array(rows*(half+1)); let prev=new Float32Array(half+1).fill(-1e9), cur=new Float32Array(half+1);
-    for(let k=rows-1;k>=0;k--){ cur.fill(-1e9); const c=xc(k);
-      const aL=anL.filter(q=>Math.abs(q.k-k)<=1), aR=anR.filter(q=>Math.abs(q.k-k)<=1);
-      for(let w=2;w<=half;w++){ const xl=Math.round(c-w), xr=Math.round(c+w); if(xl<limL||xr>limR) continue;
-        // hand-clicked points pull the path strongly but don't forbid it (a click a few px off the edge must not break detection)
-        const near=(a,x)=>!a.length?0:(a.some(q=>Math.abs(q.x-x)<=3*R)?1.5:-0.3);
-        const sc=Math.sqrt(E[k*W+xl]*E[k*W+xr])*(0.75+0.25*w/half)+near(aL,c-w)+near(aR,c+w);
-        let best=k===rows-1?0:-1e9, bd=0;
-        if(k<rows-1) for(let dd=-K;dd<=K;dd++){ const v=prev[w+dd]; if(v===undefined) continue; const t=v-pen*Math.abs(dd); if(t>best){best=t;bd=dd;} }
-        cur[w]=best+sc; back[k*(half+1)+w]=bd; }
-      [prev,cur]=[cur,prev]; }
-    let w=-1,bv=-1e9; for(let i=2;i<=half;i++) if(prev[i]>bv){bv=prev[i];w=i;}
-    if(w<0||bv<=0.05*rows){ msg='Nie udało się wykryć krawędzi. Popraw dno i wylot (środek butelki), kliknij po punkcie na obu krawędziach i spróbuj ponownie.'; updateUI(); return; }
-    const ws=[]; for(let k=0;k<rows;k++){ ws.push(w); w+=back[k*(half+1)+w]; }
-    // snap each side to the strongest gradient within ±R
-    const snap=(x,k)=>{ let bx2=Math.round(x),bg=-1; for(let j=Math.round(x)-R;j<=Math.round(x)+R;j++){ if(j<1||j>=W-1) continue; if(G[k*W+j]>bg){bg=G[k*W+j];bx2=j;} } return bx2; };
-    Lx=ws.map((w,k)=>snap(xc(k)-w,k)); Rx=ws.map((w,k)=>snap(xc(k)+w,k));
-    // re-fit the axis through the midpoints (least squares, then once more without the worst 20 %)
-    let idx=[...Array(rows).keys()];
-    for(let pass=0;pass<2;pass++){ const n=idx.length; let sy=0,sx=0,syy=0,sxy=0;
-      for(const k of idx){ const y=yT+k-yM, x=(Lx[k]+Rx[k])/2; sy+=y; sx+=x; syy+=y*y; sxy+=x*y; }
-      const b=(n*sxy-sx*sy)/(n*syy-sy*sy||1), a=(sx-b*sy)/n; ax=a; bx=isFinite(b)?b:0;
-      idx.sort((i,j)=>Math.abs((Lx[i]+Rx[i])/2-xc(i))-Math.abs((Lx[j]+Rx[j])/2-xc(j))); idx=idx.slice(0,Math.max(5,Math.round(idx.length*0.8))); }
-  }
-  // light median filter against single-row spikes, then simplify
+  // vertical mean over 5 rows: a real edge is a continuous line, wall texture / JPEG noise is not
+  { const Gs=new Float32Array(rows*W); for(let r=0;r<rows;r++){ const a=Math.max(0,r-2), b=Math.min(rows-1,r+2); for(let x=0;x<W;x++){ let s=0; for(let j=a;j<=b;j++) s+=G[j*W+x]; Gs[r*W+x]=s/(b-a+1); } } G.set(Gs); }
+  const halfF=Math.min(Math.round(0.6*rows), W>>1);
+  const smp=[]; for(let r=0;r<rows;r+=3){ const c=ax(yT+r); for(let x=Math.max(1,Math.round(c-halfF));x<Math.min(W-1,c+halfF);x+=2) smp.push(G[r*W+x]); }
+  smp.sort((a,b)=>a-b);
+  // edge strength 0..1: zero below the background noise (3x median gradient, at least 20 % of the strongest edges)
+  const gMed=smp[smp.length>>1]||1, p99=smp[Math.floor(smp.length*0.99)]||1, eLo=Math.max(3*gMed,0.12*p99), eHi=Math.max(eLo+1,Math.min(2*eLo,0.7*p99));
+  // reduced grid: cell = q x q working px, value = edge strength 0..1 of the strongest pixel in the cell (+1 cell around)
+  const q=Math.max(1,Math.ceil(rows/450)), Rc=Math.ceil(rows/q), Wc=Math.ceil(W/q), Ec=new Float32Array(Rc*Wc);
+  for(let r=0;r<rows;r++){ const rc=Math.floor(r/q); for(let x=1;x<W-1;x++){ const g=G[r*W+x], e=g<=eLo?0:Math.min(1,(g-eLo)/(eHi-eLo)), i=rc*Wc+Math.floor(x/q); if(e>Ec[i]) Ec[i]=e; } }
+  const Ew=new Float32Array(Rc*Wc); for(let r=0;r<Rc;r++) for(let x=0;x<Wc;x++){ let m=0; for(let j=Math.max(0,x-1);j<=Math.min(Wc-1,x+1);j++) m=Math.max(m,Ec[r*Wc+j]); Ew[r*Wc+x]=m; }
+  const half=Math.max(3,Math.round(halfF/q)), O=Math.max(2,Math.round(0.1*Rc)), NO=2*O+1, NW=half+1, NS=NO*NW;
+  const anchors=s=>p[s].filter(t=>!t.a).map(t=>({k:Math.floor((t.y*f-yT)/q), x:t.x*f/q})).filter(t=>t.k>=0&&t.k<Rc);
+  const anL=anchors('left'), anR=anchors('right');
+  // width may jump any amount (flat shoulders) at a linear cost per cell; centre moves max 1 cell per row
+  const pen=0.1, penO=0.25;
+  const backO=new Int8Array(Rc*NS), backW=new Int16Array(Rc*NS); let prev=new Float32Array(NS).fill(-1e9), cur=new Float32Array(NS), tmp=new Float32Array(NS), targ=new Int16Array(NS);
+  for(let k=Rc-1;k>=0;k--){
+    const c0=ax(yT+k*q+q/2)/q, aL=anL.filter(t=>Math.abs(t.k-k)<=1), aR=anR.filter(t=>Math.abs(t.k-k)<=1);
+    if(k<Rc-1){ for(let o=0;o<NO;o++){ const B=o*NW; // max_j prev[j] - pen*|w-j| in two passes
+      let best=-1e9, arg=1; for(let w=1;w<NW;w++){ best-=pen; if(prev[B+w]>best){best=prev[B+w];arg=w;} tmp[B+w]=best; targ[B+w]=arg; }
+      best=-1e9; arg=NW-1; for(let w=NW-1;w>=1;w--){ best-=pen; if(prev[B+w]>best){best=prev[B+w];arg=w;} if(best>tmp[B+w]){tmp[B+w]=best;targ[B+w]=arg;} } } }
+    cur.fill(-1e9);
+    for(let o=0;o<NO;o++){ const c=c0+o-O;
+      for(let w=1;w<NW;w++){ const xl=Math.round(c-w), xr=Math.round(c+w); if(xl<0||xr>=Wc) continue;
+        const near=(a,x)=>!a.length?0:(a.some(t=>Math.abs(t.x-x)<=2)?1.5:-0.3);
+        const sc=Math.sqrt(Ew[k*Wc+xl]*Ew[k*Wc+xr])*(0.75+0.25*w/half)-0.01*Math.abs(o-O)+near(aL,c-w)+near(aR,c+w);
+        if(k===Rc-1){ cur[o*NW+w]=sc; continue; }
+        let best=-1e9, bo=0; for(let dd=-1;dd<=1;dd++){ const oo=o+dd; if(oo<0||oo>=NO) continue; const v=tmp[oo*NW+w]-penO*Math.abs(dd); if(v>best){best=v;bo=dd;} }
+        cur[o*NW+w]=best+sc; backO[k*NS+o*NW+w]=bo; backW[k*NS+o*NW+w]=targ[(o+bo)*NW+w]; } }
+    [prev,cur]=[cur,prev]; }
+  let bi=-1,bv=-1e9; for(let i=0;i<NS;i++) if(prev[i]>bv){bv=prev[i];bi=i;}
+  if(bi<0||bv<=0.05*Rc){ msg='Nie udało się wykryć krawędzi. Popraw dno i wylot (środek butelki), kliknij po punkcie na obu krawędziach i spróbuj ponownie.'; updateUI(); return; }
+  let o=Math.floor(bi/NW), w=bi%NW; const cc=[], ww=[];
+  for(let k=0;k<Rc;k++){ cc.push((ax(yT+k*q+q/2)/q+o-O)*q); ww.push(w*q); if(k<Rc-1){ const i=k*NS+o*NW+w; o+=backO[i]; w=backW[i]; } }
+  // to full rows, snap each side to the strongest gradient within one cell
+  const Rs=Math.max(2,q+1), at=(arr,r)=>{ const t=r/q-0.5, i=Math.max(0,Math.min(Rc-1,Math.floor(t))), j=Math.min(Rc-1,i+1), u=Math.max(0,Math.min(1,t-i)); return arr[i]+(arr[j]-arr[i])*u; };
+  const snap=(x,r)=>{ let bx=Math.round(x),bg=-1; for(let j=Math.round(x)-Rs;j<=Math.round(x)+Rs;j++){ if(j<1||j>=W-1) continue; if(G[r*W+j]>bg){bg=G[r*W+j];bx=j;} } return bx; };
+  const Lx=[], Rx=[]; for(let r=0;r<rows;r++){ const c=at(cc,r), hw=at(ww,r); Lx.push(snap(c-hw,r)); Rx.push(snap(c+hw,r)); }
   const med=(arr,k)=>{ const v=arr.slice(Math.max(0,k-4),k+5).sort((a,b)=>a-b); return v[v.length>>1]; };
-  const mk=X=>simplifyXY(X.map((_,k)=>({x:med(X,k)/f, y:(yT+k)/f})), 2/f).map(q=>({x:q.x,y:q.y,a:1}));
+  const mk=X=>simplifyXY(X.map((_,k)=>({x:med(X,k)/f, y:(yT+k)/f})), 2/f).map(t=>({x:t.x,y:t.y,a:1}));
   pushUndo(); p.left=mk(Lx); p.right=mk(Rx);
   msg='Krawędzie wykryte. Sprawdź je na powiększeniu: przeciągnij punkt, żeby poprawić, prawy klik usuwa. Jeśli linia poszła złą krawędzią, kliknij punkt na właściwej krawędzi i wykryj ponownie – punkty kliknięte ręcznie są kotwicami.';
   changed();

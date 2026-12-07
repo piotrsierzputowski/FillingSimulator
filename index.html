@@ -79,7 +79,7 @@ select{background:var(--panel-2);border:1px solid var(--line);border-radius:5px;
 .prof{width:100%;border-collapse:collapse;font-size:12px;margin:8px 0}
 .prof th{font-weight:700;color:var(--muted);text-align:right;padding:3px 4px;border-bottom:1px solid var(--line);font-size:11px}
 .prof td{padding:2px 3px;text-align:right}
-.prof input{width:70px;background:var(--panel-2);border:1px solid var(--line);border-radius:4px;padding:2px 5px;text-align:right;font-family:var(--font-num);font-size:12px}
+.prof input{width:54px;background:var(--panel-2);border:1px solid var(--line);border-radius:4px;padding:2px 5px;text-align:right;font-family:var(--font-num);font-size:12px}
 .prof .del{border:0;background:none;color:var(--muted);cursor:pointer;font-size:15px;line-height:1}
 .prof .del:hover{color:var(--accent)}
 #pasteText{width:100%;background:var(--panel-2);border:1px solid var(--line);border-radius:5px;padding:6px 8px;font-family:var(--font-num);font-size:12px;resize:vertical}
@@ -193,16 +193,16 @@ details ul{color:var(--muted);font-size:12.5px;line-height:1.55;padding-left:18p
         </select>
       </div>
       <table class="prof" aria-label="Profil butelki">
-        <thead><tr><th>Wysokość<br>[mm]</th><th>Szerokość<br>[mm]</th><th>Długość<br>[mm]</th><th></th></tr></thead>
+        <thead><tr><th>Wysokość<br>[mm]</th><th>Szerokość<br>[mm]</th><th>Długość<br>[mm]</th><th title="Przesunięcie środka przekroju względem osi butelki w kierunku szerokości">Przes. szer.<br>[mm]</th><th title="Przesunięcie środka przekroju względem osi butelki w kierunku długości">Przes. dł.<br>[mm]</th><th></th></tr></thead>
         <tbody id="profBody"></tbody>
       </table>
       <div class="row"><button class="btn sm" id="btnAddRow">+ Dodaj punkt</button><button class="btn sm" id="btnPasteProf" aria-expanded="false" aria-controls="pasteBox">Wklej profil</button><a class="btn sm" href="profil.html" target="_blank" rel="noopener" style="text-decoration:none;color:inherit" title="Wyznacz profil ze zdjęć butelki z miarką">Profil ze zdjęć</a><span class="note" id="profInfo"></span></div>
       <div id="pasteBox" hidden style="margin-top:8px">
         <textarea id="pasteText" rows="8" spellcheck="false" aria-label="Profil butelki do wklejenia" placeholder="wysokość; szerokość; długość&#10;0; 74; 55&#10;5; 80; 61&#10;190; 80; 61"></textarea>
-        <div class="note" style="margin:4px 0 6px">Jeden punkt w wierszu: wysokość, szerokość, długość [mm]. Separator: średnik, tabulator (kopia z Excela) lub spacja; przecinek dziesiętny dozwolony. Wiersze bez trzech liczb (np. nagłówek) są pomijane. Pole startuje z bieżącym profilem.</div>
+        <div class="note" style="margin:4px 0 6px">Jeden punkt w wierszu: wysokość, szerokość, długość [mm], opcjonalnie przesunięcie środka w szerokości i w długości [mm] (domyślnie 0). Separator: średnik, tabulator (kopia z Excela) lub spacja; przecinek dziesiętny dozwolony. Wiersze bez trzech liczb (np. nagłówek) są pomijane. Pole startuje z bieżącym profilem.</div>
         <div class="row"><button class="btn sm main" id="btnPasteApply">Zastosuj</button><button class="btn sm" id="btnPasteCancel">Anuluj</button><span class="note" id="pasteMsg"></span></div>
       </div>
-      <div class="note" style="margin-top:6px">Wymiary wewnętrzne. Wysokość liczona od dna; ostatni punkt to wylot szyjki. Między punktami wymiary zmieniają się liniowo.</div>
+      <div class="note" style="margin-top:6px">Wymiary wewnętrzne. Wysokość liczona od dna; ostatni punkt to wylot szyjki. Między punktami wymiary zmieniają się liniowo. Przesunięcie = środek przekroju względem osi butelki (+ w prawo na zdjęciu z przodu / z boku). Nalewak jest w osi wylotu.</div>
       <div style="margin-top:12px" id="g-bottle-prm"></div>
     </div>
     <div class="grp" id="g-drive"><h2>Napęd i sekwencja PLC</h2>
@@ -409,27 +409,30 @@ function renderProfile(){
   const tb=$('profBody'); tb.innerHTML='';
   S.prof.forEach((r,i)=>{
     const tr=document.createElement('tr');
-    tr.innerHTML = r.map((v,j)=>`<td><input type="number" step="0.5" value="${v}" data-i="${i}" data-j="${j}" aria-label="${['wysokość','szerokość','długość'][j]} punkt ${i+1}"></td>`).join('')
+    tr.innerHTML = [0,1,2,3,4].map(j=>`<td><input type="number" step="0.5" value="${r[j]??0}" data-i="${i}" data-j="${j}" aria-label="${['wysokość','szerokość','długość','przesunięcie w szerokości','przesunięcie w długości'][j]} punkt ${i+1}"></td>`).join('')
       + `<td><button class="del" data-i="${i}" title="Usuń punkt" aria-label="Usuń punkt ${i+1}">×</button></td>`;
     tb.appendChild(tr);
   });
   tb.querySelectorAll('input').forEach(inp=>inp.addEventListener('change',()=>{
     const v=parseFloat(inp.value.replace(',','.')); if(!isFinite(v)) return;
-    S.prof[+inp.dataset.i][+inp.dataset.j]=v; changed(true);
+    const row=S.prof[+inp.dataset.i]; while(row.length<5) row.push(0); row[+inp.dataset.j]=v; changed(true);
   }));
   tb.querySelectorAll('.del').forEach(b=>b.addEventListener('click',()=>{
     if(S.prof.length<=2) return; S.prof.splice(+b.dataset.i,1); renderProfile(); changed(true);
   }));
 }
+// profile row: [h, width, length, offset along width, offset along length]; offsets = centre of the
+// section relative to the bottle axis (default 0, e.g. a neck moved towards one side)
+const prow=r=>[0,1,2,3,4].map(j=>{ const v=+(r[j]??0); return isFinite(v)?v:0; });
 function sortedProfile(){
-  const p = S.prof.filter(r=>r.every(isFinite)).map(r=>[Math.max(0,r[0]),Math.max(0.1,r[1]),Math.max(0.1,r[2])]).sort((a,b)=>a[0]-b[0]);
-  if(p.length && p[0][0]>0) p.unshift([0,p[0][1],p[0][2]]);
+  const p = S.prof.filter(r=>r.slice(0,3).every(isFinite)).map(r=>{ const q=prow(r); return [Math.max(0,q[0]),Math.max(0.1,q[1]),Math.max(0.1,q[2]),q[3],q[4]]; }).sort((a,b)=>a[0]-b[0]);
+  if(p.length && p[0][0]>0) p.unshift([0,...p[0].slice(1)]);
   return p;
 }
-function profAt(p,h){ // linear interpolation of width/length
-  if(h<=p[0][0]) return [p[0][1],p[0][2]];
-  for(let i=1;i<p.length;i++){ if(h<=p[i][0]){ const a=p[i-1],b=p[i],f=(b[0]-a[0])>0?(h-a[0])/(b[0]-a[0]):1; return [a[1]+(b[1]-a[1])*f, a[2]+(b[2]-a[2])*f]; } }
-  const l=p[p.length-1]; return [l[1],l[2]];
+function profAt(p,h){ // linear interpolation: [width, length, offset w, offset l]
+  if(h<=p[0][0]) return p[0].slice(1);
+  for(let i=1;i<p.length;i++){ if(h<=p[i][0]){ const a=p[i-1],b=p[i],f=(b[0]-a[0])>0?(h-a[0])/(b[0]-a[0]):1; return [1,2,3,4].map(j=>a[j]+(b[j]-a[j])*f); } }
+  return p[p.length-1].slice(1);
 }
 function unitRing(n,segs){ const pts=[]; for(let i=0;i<segs;i++){ const t=i/segs*Math.PI*2, c=Math.cos(t), s=Math.sin(t);
   pts.push([Math.sign(c)*Math.pow(Math.abs(c),2/n), Math.sign(s)*Math.pow(Math.abs(s),2/n)]); } return pts; }
@@ -694,6 +697,10 @@ function renderResults(){
   if(R.p3<neckTopAxis) W.push(`Pozycja końcowa ${fmt(R.p3,1)} mm: koniec nalewaka wychodzi z butelki przed końcem dozowania (wylot w poz. ${fmt(neckTopAxis,1)} mm).`);
   const minNeck = Math.min(...m.p.slice(-2).map(r=>Math.min(r[1],r[2])));
   if(P.dNozzle>=minNeck) W.push(`Nalewak Ø${fmt(P.dNozzle,1)} mm nie mieści się w szyjce (${fmt(minNeck,1)} mm).`);
+  else if(m.p.some(q=>q[3]||q[4])){ // nozzle is centred on the mouth; with an offset neck it may touch a wall lower down
+    const top=m.p[m.p.length-1], hTip=Math.max(0,P.zBottom-P.zStart), r=P.dNozzle/2; let hit=null;
+    for(let h=hTip; h<=tab.H; h+=1){ const [w,l,ox,oy]=profAt(m.p,h); if(w/2-Math.abs(ox-top[3])<r || l/2-Math.abs(oy-top[4])<r){ hit=h; break; } }
+    if(hit!==null) W.push(`Nalewak Ø${fmt(P.dNozzle,1)} mm (w osi wylotu) dotyka ścianki na wysokości ${fmt(hit,0)} mm od dna – przesunięta szyjka.`); }
   const carriageMinY = P.zBottom-P.zStart+P.lNozzle;
   if(carriageMinY<tab.H) W.push(`Długość nalewaka ${fmt(P.lNozzle,0)} mm za mała: w poz. startu wózek jest ${fmt(tab.H-carriageMinY,1)} mm poniżej wylotu butelki.`);
   if(m.following && m.maxDev>5) W.push(`Odchyłka od zadanej pozycji względem lustra dochodzi do ${fmt(m.maxDev,1)} mm (${fmt(m.maxDevT,2)} s).`);
@@ -797,13 +804,14 @@ function renderProfileCharts(){
   const svg=$('chProf'), W=640, Hh=260, cx=W/2, T=12, B=24, sc=Math.min((Hh-T-B)/H, (W/2-60)/(wmax/2+5));
   const Y=h=>Hh-B-h*sc;
   let s=`<line class="grid" x1="${cx}" x2="${cx}" y1="${T}" y2="${Hh-B}"/>`;
-  const pathW='M'+p.map(r=>`${cx-r[1]/2*sc},${Y(r[0])}`).join('L')+'L'+[...p].reverse().map(r=>`${cx},${Y(r[0])}`).join('L')+'Z';
-  const pathL='M'+p.map(r=>`${cx+r[2]/2*sc},${Y(r[0])}`).join('L')+'L'+[...p].reverse().map(r=>`${cx},${Y(r[0])}`).join('L')+'Z';
+  // half-profiles drawn with their offset (left: width, + offset to the right; right: length)
+  const pathW='M'+p.map(r=>`${cx-(r[1]/2-r[3])*sc},${Y(r[0])}`).join('L')+'L'+[...p].reverse().map(r=>`${cx},${Y(r[0])}`).join('L')+'Z';
+  const pathL='M'+p.map(r=>`${cx+(r[2]/2+r[4])*sc},${Y(r[0])}`).join('L')+'L'+[...p].reverse().map(r=>`${cx},${Y(r[0])}`).join('L')+'Z';
   const hEnd=levelFromVolume(m.tab,Math.min(P.dose,m.tab.Vmax));
   s+=`<path d="${pathW}" fill="#eef1f4" stroke="#6b6e76" stroke-width="1.2"/><path d="${pathL}" fill="#eef1f4" stroke="#6b6e76" stroke-width="1.2"/>`;
   const [we,le]=profAt(p,hEnd);
   s+=`<line x1="${cx-we/2*sc}" x2="${cx+le/2*sc}" y1="${Y(hEnd)}" y2="${Y(hEnd)}" stroke="var(--teal)" stroke-width="2"><title>Poziom końcowy ${fmt(hEnd,1)} mm</title></line>`;
-  for(const r of p) s+=`<circle cx="${cx-r[1]/2*sc}" cy="${Y(r[0])}" r="2.5" fill="var(--accent)"><title>h ${fmt(r[0],1)} mm · szer. ${fmt(r[1],1)} mm</title></circle><circle cx="${cx+r[2]/2*sc}" cy="${Y(r[0])}" r="2.5" fill="var(--accent)"><title>h ${fmt(r[0],1)} mm · dł. ${fmt(r[2],1)} mm</title></circle>`;
+  for(const r of p) s+=`<circle cx="${cx-(r[1]/2-r[3])*sc}" cy="${Y(r[0])}" r="2.5" fill="var(--accent)"><title>h ${fmt(r[0],1)} mm · szer. ${fmt(r[1],1)} mm${r[3]?` · przes. ${fmt(r[3],1)} mm`:''}</title></circle><circle cx="${cx+(r[2]/2+r[4])*sc}" cy="${Y(r[0])}" r="2.5" fill="var(--accent)"><title>h ${fmt(r[0],1)} mm · dł. ${fmt(r[2],1)} mm${r[4]?` · przes. ${fmt(r[4],1)} mm`:''}</title></circle>`;
   for(const v of niceTicks(0,H,4)) s+=`<text x="40" y="${Y(v)+3.5}" text-anchor="end">${fmt(v,0)}</text><line class="grid" x1="44" x2="50" y1="${Y(v)}" y2="${Y(v)}"/>`;
   s+=`<text x="${cx-8}" y="${Hh-6}" text-anchor="end">← szerokość</text><text x="${cx+8}" y="${Hh-6}">długość →</text><text x="44" y="${T+4}">h [mm]</text>`;
   s+=`<text x="${cx+le/2*sc+6}" y="${Y(hEnd)+4}" style="fill:var(--teal)">lustro ${fmt(hEnd,1)} mm</text>`;
@@ -857,11 +865,11 @@ function resize3D(){ const host=$('scene'); const w=host.clientWidth, h=host.cli
 
 function shellGeometry(levels, ring, closeBottom){
   const pos=[], idx=[], n=ring.length;
-  for(const L of levels) for(const [x,z] of ring) pos.push(x*L.w/2, L.y, z*L.l/2);
+  for(const L of levels) for(const [x,z] of ring) pos.push(x*L.w/2+(L.ox||0), L.y, z*L.l/2+(L.oy||0));
   for(let j=0;j<levels.length-1;j++) for(let i=0;i<n;i++){
     const a=j*n+i, b=j*n+(i+1)%n, c=(j+1)*n+i, d=(j+1)*n+(i+1)%n; idx.push(a,c,b, b,c,d);
   }
-  if(closeBottom){ const ci=pos.length/3; pos.push(0,levels[0].y,0); for(let i=0;i<n;i++) idx.push(ci,i,(i+1)%n); }
+  if(closeBottom){ const ci=pos.length/3; pos.push(levels[0].ox||0,levels[0].y,levels[0].oy||0); for(let i=0;i<n;i++) idx.push(ci,i,(i+1)%n); }
   const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3)); g.setIndex(idx); g.computeVertexNormals(); return g;
 }
 function makeLabel(text,color){
@@ -879,8 +887,10 @@ function rebuild3D(){
   ['bottle','liquid','cap','rail','arm','railCap'].forEach(k=>{ if(G[k]){ scene.remove(G[k]); G[k].geometry?.dispose(); } });
   const ring=unitRing(S.shape,SEGS);
   const hs=new Set(p.map(r=>r[0])); for(let h=0;h<=H;h+=2) hs.add(h); const harr=[...hs].sort((a,b)=>a-b);
-  const lv=harr.map(h=>{ const [w,l]=profAt(p,h); return {y:h,w,l}; });
-  const lvOuter=[{y:-wall,w:lv[0].w+2*wall,l:lv[0].l+2*wall}, ...lv.map(L=>({y:L.y,w:L.w+2*wall,l:L.l+2*wall}))];
+  // the bottle stands so that its mouth is on the nozzle axis (x=0, z=0)
+  const top=p[p.length-1], OX=top[3], OY=top[4]; G.OX=OX; G.OY=OY;
+  const lv=harr.map(h=>{ const [w,l,ox,oy]=profAt(p,h); return {y:h,w,l,ox:ox-OX,oy:oy-OY}; });
+  const lvOuter=[{y:-wall,w:lv[0].w+2*wall,l:lv[0].l+2*wall,ox:lv[0].ox,oy:lv[0].oy}, ...lv.map(L=>({y:L.y,w:L.w+2*wall,l:L.l+2*wall,ox:L.ox,oy:L.oy}))];
   G.mGlass.clippingPlanes = S.cut ? [G.clipCut] : [];
   G.mLiquid.clippingPlanes = S.cut ? [G.clipLiquid, G.clipCut] : [G.clipLiquid];
   G.mCap.clippingPlanes = S.cut ? [G.clipCut] : [];
@@ -922,7 +932,7 @@ function update3D(i){
   G.nozzle.position.y=tipY;
   G.clipLiquid.constant=Math.min(h,G.H);
   const hv=Math.min(h,G.H);
-  if(hv>0.05){ const [w,l]=profAt(G.p,hv); G.cap.visible=true; G.cap.position.y=hv; G.cap.scale.set(w/2,1,l/2); } else G.cap.visible=false;
+  if(hv>0.05){ const [w,l,ox,oy]=profAt(G.p,hv); G.cap.visible=true; G.cap.position.set(ox-G.OX,hv,oy-G.OY); G.cap.scale.set(w/2,1,l/2); } else G.cap.visible=false;
   G.liquid.visible=hv>0.05;
   if(sim.valve[i] && tipY>hv){ G.stream.visible=true; G.stream.position.y=tipY; const rr=P.dNozzle*0.3; G.stream.scale.set(rr,tipY-hv,rr); } else G.stream.visible=false;
 }
@@ -981,7 +991,7 @@ function applyState(o){
   if(o && o.P && !(o.fmt>=2) && isFinite(o.P.slowEnd)) o.P.slowEnd = 100 - o.P.slowEnd;
   for(const [, id,,,,,,, def] of PARAMS) setParam(id, (o&&o.P&&isFinite(o.P[id])) ? +o.P[id] : def);
   S.shape = o&&o.shape ? +o.shape : DEF.shape;
-  S.prof = (o&&Array.isArray(o.prof)&&o.prof.length>=2) ? o.prof.map(r=>r.map(Number)) : DEF.prof.map(r=>r.slice());
+  S.prof = (o&&Array.isArray(o.prof)&&o.prof.length>=2) ? o.prof.map(r=>prow(r)) : DEF.prof.map(r=>prow(r));
   S.early = o&&typeof o.early==='boolean' ? o.early : DEF.early;
   S.a3 = o&&typeof o.a3==='boolean' ? o.a3 : DEF.a3;
   S.burkert = o&&typeof o.burkert==='boolean' ? o.burkert : DEF.burkert; $('chkBurkert').checked=S.burkert;
@@ -1010,13 +1020,14 @@ function parseProfile(txt){
     const t=line.trim(); if(!t) return;
     const parts = /[;\t]/.test(t) ? t.split(/[;\t]+/) : t.split(/\s+/);
     const nums = parts.map(s=>s.trim()).filter(Boolean).map(s=>Number(s.replace(',','.')));
-    if(nums.length>=3 && nums.slice(0,3).every(isFinite)) rows.push(nums.slice(0,3));
+    if(nums.length>=3 && nums.slice(0,3).every(isFinite)) rows.push(prow(nums.slice(0,5)));
     else if(/\d/.test(t) && rows.length) bad.push(i+1);   // a header line before the data is fine, junk after it is reported
   });
   return {rows,bad};
 }
 const pasteToggle=open=>{ $('pasteBox').hidden=!open; $('btnPasteProf').setAttribute('aria-expanded',open);
-  if(open){ $('pasteText').value=['wysokość; szerokość; długość',...S.prof.map(r=>r.map(v=>String(v).replace('.',',')).join('; '))].join('\n'); $('pasteMsg').textContent=''; $('pasteMsg').className='note'; $('pasteText').focus(); } };
+  if(open){ const off=S.prof.some(r=>(+r[3]||0)||(+r[4]||0));
+    $('pasteText').value=[off?'wysokość; szerokość; długość; przes. szer.; przes. dł.':'wysokość; szerokość; długość',...S.prof.map(r=>prow(r).slice(0,off?5:3).map(v=>String(v).replace('.',',')).join('; '))].join('\n'); $('pasteMsg').textContent=''; $('pasteMsg').className='note'; $('pasteText').focus(); } };
 $('btnPasteProf').addEventListener('click',()=>pasteToggle($('pasteBox').hidden));
 $('btnPasteCancel').addEventListener('click',()=>pasteToggle(false));
 $('btnPasteApply').addEventListener('click',()=>{
@@ -1028,7 +1039,7 @@ $('btnPasteApply').addEventListener('click',()=>{
   const hs=rows.map(r=>r[0]); if(new Set(hs).size!==hs.length) return err('Wysokości się powtarzają.');
   S.prof=rows.sort((a,b)=>a[0]-b[0]); renderProfile(); pasteToggle(false); changed(true);
 });
-$('btnAddRow').addEventListener('click',()=>{ const p=sortedProfile(); const l=p[p.length-1]; S.prof.push([l[0]+10,l[1],l[2]]); renderProfile(); changed(true); });
+$('btnAddRow').addEventListener('click',()=>{ const p=sortedProfile(); const l=p[p.length-1]; S.prof.push([l[0]+10,l[1],l[2],l[3],l[4]]); renderProfile(); changed(true); });
 $('preset').addEventListener('change',e=>{ const pr=PRESETS[e.target.value]; if(!pr) return; S.shape=pr.shape; S.prof=pr.prof.map(r=>r.slice()); segSet('segShape',S.shape);
   setParam('dose',pr.dose); const H=pr.prof[pr.prof.length-1][0];
   // keep the start position 10 mm above the bottom
@@ -1057,7 +1068,7 @@ applyState(saved);
 (()=>{ const m=location.hash.match(/^#profil=(.+)$/); if(!m) return;
   try{ const o=JSON.parse(decodeURIComponent(m[1]));
     if(Array.isArray(o.prof) && o.prof.length>=2 && o.prof.every(r=>Array.isArray(r)&&r.length>=3&&r.slice(0,3).every(v=>isFinite(v)))){
-      S.prof=o.prof.map(r=>r.slice(0,3).map(Number)); if([2,5,20].includes(+o.shape)) S.shape=+o.shape;
+      S.prof=o.prof.map(r=>prow(r)); if([2,5,20].includes(+o.shape)) S.shape=+o.shape;
       segSet('segShape',S.shape); renderProfile(); setTimeout(save,300);
     }
   }catch(e){}

@@ -9,7 +9,7 @@ Cały symulator to jeden plik: **[index.html](index.html)**. Otwórz go w przegl
    - doza [ml] i czas nalewania [s], opcjonalnie faza wolna na początku i końcu dawki;
    - pozycja rozpoczęcia dozowania (%MW111) i oczekiwania (%MW109);
    - pozycja dna butelki względem 0 osi nalewaka (0 = najwyższy punkt, wartości rosną w dół);
-   - profil butelki jako lista punktów: wysokość, szerokość, długość (wymiary wewnętrzne) i kształt przekroju (elipsa, prostokąt zaokrąglony, prostokąt);
+   - profil butelki jako lista punktów: wysokość, szerokość, długość (wymiary wewnętrzne), opcjonalnie przesunięcie środka przekroju względem osi butelki w szerokości i w długości (domyślnie 0, np. szyjka z boku), oraz kształt przekroju (elipsa, prostokąt zaokrąglony, prostokąt). Nalewak jest w osi wylotu;
    - pozycja końca nalewaka względem lustra cieczy (+ zanurzenie, − nad lustrem);
    - prędkości zjazdu i powrotu, przyspieszenie osi, opóźnienia z sekwencji.
 2. Wylicza nastawy PLC: pozycje pośrednie 1 i 2 (%MW151, %MW110), pozycję końcową dozowania (%MW162), prędkości podnoszenia (%MW150, %MW113, %MW161) i dawkę wstępną (próg startu podnoszenia, DOS 400103). Tor „koniec nalewaka = lustro + offset” przybliża trzema odcinkami prostymi.
@@ -61,8 +61,10 @@ Narzędzie do przygotowania listy punktów profilu ze zdjęć butelki z miarką 
 1. Wczytaj zdjęcie z przodu (szerokość) i, jeśli jest, z boku (długość). Można też wkleić (Ctrl+V) albo przeciągnąć plik.
 2. **Miarka:** kliknij 3–5 kresek na miarce i wpisz ich wartość w cm. Przez kreski prowadzona jest jedna gładka krzywa (prosta, a przy 4+ kreskach parabola, jeśli wyraźnie lepiej pasuje). Przy każdej kresce widać jej odchyłkę od krzywej; powyżej 3 mm pojawia się ostrzeżenie, bo zwykle oznacza to złą kreskę albo wartość.
 3. **Dno** i **Wylot:** kliknij spód butelki i górę szyjki (bez nakrętki).
-4. **Wykryj krawędzie** obrysowuje butelkę automatycznie (szuka symetrycznych par krawędzi względem osi dno–wylot, więc ignoruje miarkę, tło i etykietę). Wynik można poprawić przeciągając punkty; punkty kliknięte ręcznie w trybie **Lewa**/**Prawa** są kotwicami przy ponownym wykrywaniu. Można też obrysować krawędzie samemu.
+4. **Wykryj krawędzie** obrysowuje butelkę automatycznie: szuka par krawędzi symetrycznych względem środka przekroju, a środek może się przesuwać po wysokości (szyjka przesunięta względem korpusu). Miarka, tło i etykieta nie tworzą par, więc są pomijane. Wynik można poprawić przeciągając punkty; punkty kliknięte ręcznie w trybie **Lewa**/**Prawa** są kotwicami przy ponownym wykrywaniu. Można też obrysować krawędzie samemu.
 5. Opcjonalnie: grubość ścianki, znana wysokość, znana pojemność (skaluje wymiary), kształt przekroju, tolerancja uproszczenia.
 
-Wynik (wysokość; szerokość; długość, wymiary wewnętrzne) można skopiować do pola „Wklej profil”, pobrać jako CSV albo przekazać przyciskiem **Otwórz w symulatorze**.
+Wynik (wysokość; szerokość; długość, wymiary wewnętrzne; przy przesuniętej szyjce także przesunięcie środka w szerokości i w długości względem osi dolnej części korpusu) można skopiować do pola „Wklej profil”, pobrać jako CSV albo przekazać przyciskiem **Otwórz w symulatorze**.
 Obsługa: kółko = zoom, prawy/środkowy przycisk lub spacja = przesuwanie, prawy klik na punkcie = usuń, Ctrl+Z = cofnij. Zdjęcia nie opuszczają przeglądarki.
+
+Zdjęcia: gładkie, matowe tło w kontraście do butelki (dla przezroczystych i jasnych butelek ciemne, dla ciemnych jasne), miarka pionowo 2–3 cm obok butelki (nie dotyka jej), aparat poziomo na wysokości środka butelki, ok. 1 m od niej.

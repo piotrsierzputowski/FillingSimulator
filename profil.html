@@ -72,7 +72,7 @@ select{background:var(--panel-2);border:1px solid var(--line);border-radius:5px;
 .imghdr{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--line)}
 .imghdr .sp{flex:1}
 .stage{position:relative;height:72vh;min-height:420px;background:#e9e9ec;cursor:crosshair;touch-action:none}
-.stage canvas{display:block;width:100%;height:100%}
+.stage #cv{display:block;width:100%;height:100%}
 .drop{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--muted);pointer-events:none;padding:20px}
 .drop b{display:block;color:var(--fg);font-size:15px;margin-bottom:4px}
 .loupe{position:absolute;right:10px;top:10px;width:170px;height:170px;border:1px solid var(--line-2);border-radius:8px;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.12);pointer-events:none;display:none}
@@ -113,7 +113,7 @@ details summary{font-size:12px;font-weight:800;letter-spacing:.14em;text-transfo
         <li data-m="tape"><div>Kalibracja miarki<small>kliknij min. 2 kreski (najlepiej 3–5 na całej wysokości) i wpisz wartości w cm</small></div></li>
         <li data-m="base"><div>Dno butelki<small>kliknij punkt, w którym butelka stoi na podłożu</small></div></li>
         <li data-m="top"><div>Wylot szyjki<small>kliknij górną krawędź wylotu (bez nakrętki)</small></div></li>
-        <li data-m="left"><div>Lewa krawędź<small>klikaj od dołu do góry w miejscach zmiany kształtu</small></div></li>
+        <li data-m="left"><div>Lewa krawędź<small>„Wykryj krawędzie” albo klikaj od dołu do góry w miejscach zmiany kształtu</small></div></li>
         <li data-m="right"><div>Prawa krawędź<small>jak lewa – wysokości nie muszą się pokrywać</small></div></li>
       </ol>
       <div id="marksBox" style="display:none">
@@ -147,6 +147,7 @@ details summary{font-size:12px;font-weight:800;letter-spacing:.14em;text-transfo
           <button data-v="tape">Miarka</button><button data-v="base">Dno</button><button data-v="top">Wylot</button><button data-v="left">Lewa</button><button data-v="right">Prawa</button>
         </div>
         <span class="sp"></span>
+        <button class="btn sm main" id="btnAuto" title="Wykryj lewą i prawą krawędź automatycznie (wymaga dna i wylotu)">Wykryj krawędzie</button>
         <button class="btn sm" id="btnUndo" title="Cofnij (Ctrl+Z)">↶ Cofnij</button>
         <button class="btn sm" id="btnFit" title="Dopasuj zdjęcie do okna">Dopasuj</button>
         <button class="btn sm" id="btnClear" title="Usuń wszystkie punkty z tego zdjęcia">Wyczyść punkty</button>
@@ -203,9 +204,9 @@ details summary{font-size:12px;font-weight:800;letter-spacing:.14em;text-transfo
 const $=id=>document.getElementById(id);
 const fmt=(x,d=1)=>(x==null||!isFinite(x))?'–':x.toLocaleString('pl-PL',{minimumFractionDigits:d,maximumFractionDigits:d});
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
-const newPhoto=()=>({img:null,marks:[],base:null,top:null,left:[],right:[],view:null});
+const newPhoto=()=>({img:null,lv:null,work:null,marks:[],base:null,top:null,left:[],right:[],view:null});
 const PH={front:newPhoto(),side:newPhoto()};
-let cur='front', mode='tape', shape=5;
+let cur='front', mode='tape', shape=5, msg='';
 const undo=[];
 
 /* ---------- canvas & view ---------- */
@@ -216,6 +217,16 @@ new ResizeObserver(resize).observe(stage);
 const P=()=>PH[cur];
 function fit(){ const p=P(); if(!p.img) return; const W=stage.clientWidth, H=stage.clientHeight; const z=Math.min(W/p.img.width,H/p.img.height)*0.96;
   p.view={z, ox:(W-p.img.width*z)/2, oy:(H-p.img.height*z)/2}; draw(); }
+// Full-resolution bitmap copy + halved levels. Drawing from a canvas (not the <img>) keeps the browser
+// from using a reduced-size decode of the JPEG once the photo was shown small.
+function pyramid(img){
+  const mk=(w,h)=>{ const c=document.createElement('canvas'); c.width=w; c.height=h; return c; };
+  const c0=mk(img.naturalWidth||img.width, img.naturalHeight||img.height); c0.getContext('2d').drawImage(img,0,0);
+  const lv=[c0];
+  while(lv[lv.length-1].width>400){ const a=lv[lv.length-1], c=mk(Math.max(1,Math.round(a.width/2)),Math.max(1,Math.round(a.height/2)));
+    const g=c.getContext('2d'); g.imageSmoothingQuality='high'; g.drawImage(a,0,0,c.width,c.height); lv.push(c); }
+  return lv;
+}
 const toScr=(x,y)=>{ const v=P().view; return [x*v.z+v.ox, y*v.z+v.oy]; };
 const toImg=(sx,sy)=>{ const v=P().view; return [(sx-v.ox)/v.z, (sy-v.oy)/v.z]; };
 
@@ -332,7 +343,12 @@ function draw(){
   const p=P(); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,cv.width,cv.height);
   $('drop').style.display=p.img?'none':'';
   if(!p.img){ updateUI(); return; }
-  const v=p.view; ctx.imageSmoothingQuality='high'; ctx.drawImage(p.img, v.ox, v.oy, p.img.width*v.z, p.img.height*v.z);
+  const v=p.view, want=v.z*dpr; // device pixels per image pixel
+  // pick the pyramid level that is never downscaled more than 2x (plain drawImage of a big photo aliases and gets blurry)
+  let L=0; while(L+1<p.lv.length && p.lv[L+1].width/p.img.width >= want) L++;
+  ctx.imageSmoothingEnabled = want<2.5; ctx.imageSmoothingQuality='high';
+  ctx.drawImage(p.lv[L], 0, 0, p.lv[L].width, p.lv[L].height, v.ox, v.oy, p.img.width*v.z, p.img.height*v.z);
+  ctx.imageSmoothingEnabled = true;
   const W=stage.clientWidth;
   // tape marks
   ctx.font='600 12px JetBrains Mono, monospace'; ctx.textBaseline='middle';
@@ -370,7 +386,7 @@ function updateUI(){
   $('stepPhoto').textContent = cur==='front'?'przód':'bok';
   document.querySelectorAll('#steps li').forEach(li=>{ li.classList.toggle('done',stepDone(li.dataset.m,p)); li.setAttribute('aria-current', (p.img?mode:'load')===li.dataset.m); });
   document.querySelectorAll('#segMode button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===mode));
-  $('hint').textContent = HINT[p.img?mode:'load'];
+  $('hint').textContent = msg || HINT[p.img?mode:'load'];
   // marks table
   $('marksBox').style.display = p.marks.length ? '' : 'none';
   const tb=$('marksBody'); const sorted=p.marks.map((m,i)=>({m,i})).sort((a,b)=>a.m.y-b.m.y);
@@ -401,7 +417,7 @@ function getPt(h){ const p=P(); return h.idx==null ? p[h.key] : p[h.key][h.idx];
 let drag=null, pan=null, space=false, last=null;
 stage.addEventListener('contextmenu',e=>e.preventDefault());
 stage.addEventListener('pointerdown',e=>{
-  const p=P(); if(!p.img) return; stage.setPointerCapture(e.pointerId);
+  const p=P(); if(!p.img) return; stage.setPointerCapture(e.pointerId); msg='';
   const r=stage.getBoundingClientRect(), sx=e.clientX-r.left, sy=e.clientY-r.top;
   const h=hit(sx,sy);
   if(e.button===2 && h){ pushUndo(); if(h.idx==null) p[h.key]=null; else p[h.key].splice(h.idx,1); $('marksBody').dataset.sig=''; changed(); return; }
@@ -420,7 +436,7 @@ stage.addEventListener('pointermove',e=>{
   const p=P(); if(!p.img) return; const r=stage.getBoundingClientRect(), sx=e.clientX-r.left, sy=e.clientY-r.top; last=[sx,sy];
   if(pan){ p.view.ox=pan.ox+sx-pan.sx; p.view.oy=pan.oy+sy-pan.sy; draw(); return; }
   const [ix,iy]=toImg(sx,sy);
-  if(drag){ const q=getPt(drag); q.x=ix; q.y=iy; draw(); }
+  if(drag){ const q=getPt(drag); q.x=ix; q.y=iy; delete q.a; draw(); }
   drawLoupe(sx,sy); status(iy);
 });
 stage.addEventListener('pointerup',()=>{ if(drag){ drag=null; compute(); } pan=null; });
@@ -447,12 +463,94 @@ function status(iy){
   if(m && p.left.length && p.right.length){ const xl=polyX(p.left,iy), xr=polyX(p.right,iy); $('sW').textContent=`${fmt(Math.abs(xr-xl)*T.s(iy),1)} mm (zewn., bez korekt)`; } else $('sW').textContent='–';
 }
 
+/* ---------- automatic edge detection ----------
+   Between the base and the top: horizontal colour gradient (Sobel x). A bottle is symmetric, so
+   the search looks for PAIRS of edges at the same distance w from the bottle axis (line through the
+   clicked base and top). Dynamic programming finds w(y) from the base row to the top row that collects
+   strong edges on both sides at once and changes by at most a few pixels per row – one-sided edges
+   (tape, box corner, label, dip tube) don't pair up and are ignored. Then each side is snapped to the
+   strongest gradient nearby, the axis is re-fitted through the midpoints and the search runs again.
+   Points clicked by hand (not the detected ones) are anchors the result must pass through. */
+function workImg(p){ // working copy, longest side <= 1600 px
+  if(p.work) return p.work;
+  const f=Math.min(1,1600/Math.max(p.img.width,p.img.height)); let L=0; while(L+1<p.lv.length && p.lv[L+1].width>=p.img.width*f-1) L++;
+  const W=Math.round(p.img.width*f), H=Math.round(p.img.height*f), c=document.createElement('canvas'); c.width=W; c.height=H;
+  const g=c.getContext('2d',{willReadFrequently:true}); g.imageSmoothingQuality='high'; g.drawImage(p.lv[L],0,0,W,H);
+  return p.work={W,H,f,d:g.getImageData(0,0,W,H).data};
+}
+function detectEdges(){
+  const p=P(); if(!p.img) return;
+  if(!p.base||!p.top){ mode=p.base?'top':'base'; msg='Do wykrywania krawędzi zaznacz najpierw dno i wylot (środek butelki).'; updateUI(); return; }
+  const {W,H,f,d}=workImg(p);
+  const yB=Math.min(H-2,Math.round(p.base.y*f)), yT=Math.max(1,Math.round(p.top.y*f)), rows=yB-yT+1; if(rows<10) return;
+  let ax=(p.base.x+p.top.x)/2*f, bx=(p.top.x-p.base.x)/(p.top.y-p.base.y); // axis: x = ax + bx*(y - yMid)
+  const yM=(yB+yT)/2, xc=k=>ax+bx*(yT+k-yM);
+  const half=Math.min(Math.round(0.6*rows), W/2|0), R=Math.max(2,Math.round(W*0.004));
+  // keep away from a vertical tape beside the bottle: stop ~15 mm past the clicked tape marks
+  const T=tape(p); let limL=1, limR=W-2;
+  if(T && p.marks.length){ const mx=p.marks.reduce((s,m)=>s+m.x,0)/p.marks.length*f, pad=15/T.s(p.img.height/2)*f;
+    if(mx<ax) limL=Math.max(limL,Math.round(mx+pad)); else limR=Math.min(limR,Math.round(mx-pad)); }
+  // |Gx| summed over R,G,B
+  const G=new Float32Array(rows*W), I=(x,y,c)=>d[(y*W+x)*4+c];
+  for(let r=0;r<rows;r++){ const y=yT+r; for(let x=1;x<W-1;x++){ let s=0;
+    for(let c=0;c<3;c++) s+=Math.abs(I(x+1,y-1,c)+2*I(x+1,y,c)+I(x+1,y+1,c)-I(x-1,y-1,c)-2*I(x-1,y,c)-I(x-1,y+1,c));
+    G[r*W+x]=s; } }
+  const smp=[]; for(let r=0;r<rows;r+=3){ const c=xc(r); for(let x=Math.max(1,Math.round(c-half));x<Math.min(W-1,c+half);x+=2) smp.push(G[r*W+x]); }
+  smp.sort((a,b)=>a-b); const p95=smp[Math.floor(smp.length*0.95)]||1;
+  // edge strength 0..1, widened by R px so a slightly off axis still pairs the edges
+  const E=new Float32Array(rows*W);
+  for(let r=0;r<rows;r++) for(let x=0;x<W;x++){ let m=0; for(let j=Math.max(0,x-R);j<=Math.min(W-1,x+R);j++) m=Math.max(m,G[r*W+j]); const n=m/p95; E[r*W+x]=n<0.1?0:Math.min(1,(n-0.1)/0.35); }
+  const manual=s=>p[s].filter(q=>!q.a).map(q=>({k:Math.round(q.y*f)-yT, x:q.x*f})).filter(q=>q.k>=0&&q.k<rows);
+  const anL=manual('left'), anR=manual('right');
+  let Lx, Rx;
+  for(let it=0; it<2; it++){
+    const K=3, pen=0.05, back=new Int8Array(rows*(half+1)); let prev=new Float32Array(half+1).fill(-1e9), cur=new Float32Array(half+1);
+    for(let k=rows-1;k>=0;k--){ cur.fill(-1e9); const c=xc(k);
+      const aL=anL.filter(q=>Math.abs(q.k-k)<=1), aR=anR.filter(q=>Math.abs(q.k-k)<=1);
+      for(let w=2;w<=half;w++){ const xl=Math.round(c-w), xr=Math.round(c+w); if(xl<limL||xr>limR) continue;
+        if(aL.length && !aL.some(q=>Math.abs(q.x-(c-w))<=4)) continue;
+        if(aR.length && !aR.some(q=>Math.abs(q.x-(c+w))<=4)) continue;
+        const sc=Math.sqrt(E[k*W+xl]*E[k*W+xr])*(0.75+0.25*w/half);
+        let best=k===rows-1?0:-1e9, bd=0;
+        if(k<rows-1) for(let dd=-K;dd<=K;dd++){ const v=prev[w+dd]; if(v===undefined) continue; const t=v-pen*Math.abs(dd); if(t>best){best=t;bd=dd;} }
+        cur[w]=best+sc; back[k*(half+1)+w]=bd; }
+      [prev,cur]=[cur,prev]; }
+    let w=-1,bv=-1e9; for(let i=2;i<=half;i++) if(prev[i]>bv){bv=prev[i];w=i;}
+    if(w<0||bv<=0.05*rows){ msg='Nie udało się wykryć krawędzi. Popraw dno i wylot (środek butelki), kliknij po punkcie na obu krawędziach i spróbuj ponownie.'; updateUI(); return; }
+    const ws=[]; for(let k=0;k<rows;k++){ ws.push(w); w+=back[k*(half+1)+w]; }
+    // snap each side to the strongest gradient within ±R
+    const snap=(x,k)=>{ let bx2=Math.round(x),bg=-1; for(let j=Math.round(x)-R;j<=Math.round(x)+R;j++){ if(j<1||j>=W-1) continue; if(G[k*W+j]>bg){bg=G[k*W+j];bx2=j;} } return bx2; };
+    Lx=ws.map((w,k)=>snap(xc(k)-w,k)); Rx=ws.map((w,k)=>snap(xc(k)+w,k));
+    // re-fit the axis through the midpoints (least squares, then once more without the worst 20 %)
+    let idx=[...Array(rows).keys()];
+    for(let pass=0;pass<2;pass++){ const n=idx.length; let sy=0,sx=0,syy=0,sxy=0;
+      for(const k of idx){ const y=yT+k-yM, x=(Lx[k]+Rx[k])/2; sy+=y; sx+=x; syy+=y*y; sxy+=x*y; }
+      const b=(n*sxy-sx*sy)/(n*syy-sy*sy||1), a=(sx-b*sy)/n; ax=a; bx=isFinite(b)?b:0;
+      idx.sort((i,j)=>Math.abs((Lx[i]+Rx[i])/2-xc(i))-Math.abs((Lx[j]+Rx[j])/2-xc(j))); idx=idx.slice(0,Math.max(5,Math.round(idx.length*0.8))); }
+  }
+  // light median filter against single-row spikes, then simplify
+  const med=(arr,k)=>{ const v=arr.slice(Math.max(0,k-4),k+5).sort((a,b)=>a-b); return v[v.length>>1]; };
+  const mk=X=>simplifyXY(X.map((_,k)=>({x:med(X,k)/f, y:(yT+k)/f})), 2/f).map(q=>({x:q.x,y:q.y,a:1}));
+  pushUndo(); p.left=mk(Lx); p.right=mk(Rx);
+  msg='Krawędzie wykryte. Sprawdź je na powiększeniu: przeciągnij punkt, żeby poprawić, prawy klik usuwa. Jeśli linia poszła złą krawędzią, kliknij punkt na właściwej krawędzi i wykryj ponownie – punkty kliknięte ręcznie są kotwicami.';
+  changed();
+}
+function simplifyXY(pts,tol){ // Douglas-Peucker in image pixels
+  const keep=new Uint8Array(pts.length); keep[0]=keep[pts.length-1]=1;
+  const st=[[0,pts.length-1]];
+  while(st.length){ const [a,b]=st.pop(); let md=0,mi=-1; const A=pts[a],B=pts[b],dx=B.x-A.x,dy=B.y-A.y,L=Math.hypot(dx,dy)||1;
+    for(let i=a+1;i<b;i++){ const dd=Math.abs(dy*(pts[i].x-A.x)-dx*(pts[i].y-A.y))/L; if(dd>md){md=dd;mi=i;} }
+    if(md>tol){ keep[mi]=1; st.push([a,mi],[mi,b]); } }
+  return pts.filter((_,i)=>keep[i]);
+}
+
 /* ---------- loading images ---------- */
 function loadFile(file){
   if(!file||!file.type.startsWith('image/')) return;
   const url=URL.createObjectURL(file), img=new Image();
   img.onload=()=>{ const p=P(); if(p.img && (p.marks.length||p.left.length) && !confirm('Zastąpić zdjęcie? Punkty na tym zdjęciu zostaną usunięte.')){ URL.revokeObjectURL(url); return; }
-    Object.assign(p,newPhoto(),{img}); mode='tape'; fit(); changed(); };
+    const lv=pyramid(img); URL.revokeObjectURL(url);
+    Object.assign(p,newPhoto(),{img:lv[0], lv}); mode='tape'; msg=''; fit(); changed(); };
   img.src=url;
 }
 $('fileIn').addEventListener('change',e=>{ loadFile(e.target.files[0]); e.target.value=''; });
@@ -462,11 +560,12 @@ window.addEventListener('paste',e=>{ const it=[...(e.clipboardData?.items||[])].
 
 /* ---------- controls ---------- */
 function seg(id,cb){ $(id).querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{ $(id).querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b)); cb(b.dataset.v); })); }
-seg('segPhoto',v=>{ cur=v; mode = P().img ? (tape(P())?(P().base?(P().top?(P().left.length<2?'left':'right'):'top'):'base'):'tape') : 'tape'; $('marksBody').dataset.sig=''; loupe.style.display='none'; if(P().img&&!P().view) fit(); draw(); });
-seg('segMode',v=>{ mode=v; updateUI(); });
+seg('segPhoto',v=>{ cur=v; msg=''; mode = P().img ? (tape(P())?(P().base?(P().top?(P().left.length<2?'left':'right'):'top'):'base'):'tape') : 'tape'; $('marksBody').dataset.sig=''; loupe.style.display='none'; if(P().img&&!P().view) fit(); draw(); });
+seg('segMode',v=>{ mode=v; msg=''; updateUI(); });
 seg('segShape',v=>{ shape=+v; compute(); });
 document.querySelectorAll('#steps li').forEach(li=>li.addEventListener('click',()=>{ if(li.dataset.m==='load'){ $('fileIn').click(); return; } if(P().img){ mode=li.dataset.m; updateUI(); } }));
 $('btnUndo').addEventListener('click',doUndo);
+$('btnAuto').addEventListener('click',detectEdges);
 $('btnFit').addEventListener('click',fit);
 $('btnClear').addEventListener('click',()=>{ const p=P(); if(!p.img) return; pushUndo(); Object.assign(p,{marks:[],base:null,top:null,left:[],right:[]}); mode='tape'; $('marksBody').dataset.sig=''; changed(); });
 ['wall','knownH','knownV','ratio','tol','alignSide'].forEach(id=>$(id).addEventListener(id==='alignSide'?'change':'input',compute));

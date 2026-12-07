@@ -59,7 +59,7 @@ python -m http.server 8765
 Narzędzie do przygotowania listy punktów profilu ze zdjęć butelki z miarką (przycisk **Profil ze zdjęć** w symulatorze).
 
 1. Wczytaj zdjęcie z przodu (szerokość) i, jeśli jest, z boku (długość). Można też wkleić (Ctrl+V) albo przeciągnąć plik.
-2. **Miarka:** kliknij 3–5 kresek na miarce i wpisz ich wartość w cm. Skala liczona jest lokalnie między kreskami, więc perspektywa jest częściowo korygowana.
+2. **Miarka:** kliknij 3–5 kresek na miarce i wpisz ich wartość w cm. Przez kreski prowadzona jest jedna gładka krzywa (prosta, a przy 4+ kreskach parabola, jeśli wyraźnie lepiej pasuje). Przy każdej kresce widać jej odchyłkę od krzywej; powyżej 3 mm pojawia się ostrzeżenie, bo zwykle oznacza to złą kreskę albo wartość.
 3. **Dno** i **Wylot:** kliknij spód butelki i górę szyjki (bez nakrętki).
 4. **Wykryj krawędzie** obrysowuje butelkę automatycznie (szuka symetrycznych par krawędzi względem osi dno–wylot, więc ignoruje miarkę, tło i etykietę). Wynik można poprawić przeciągając punkty; punkty kliknięte ręcznie w trybie **Lewa**/**Prawa** są kotwicami przy ponownym wykrywaniu. Można też obrysować krawędzie samemu.
 5. Opcjonalnie: grubość ścianki, znana wysokość, znana pojemność (skaluje wymiary), kształt przekroju, tolerancja uproszczenia.

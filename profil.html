@@ -232,14 +232,31 @@ const toImg=(sx,sy)=>{ const v=P().view; return [(sx-v.ox)/v.z, (sy-v.oy)/v.z]; 
 
 /* ---------- tape model ---------- */
 function tape(p){
+  // One smooth curve through all marks (least squares: straight line for 2-3 marks, quadratic for 4+
+  // to absorb perspective). A piecewise-linear fit made the scale jump at every mark -> steps in the widths.
   const m=p.marks.filter(k=>isFinite(k.v)).slice().sort((a,b)=>a.y-b.y);
   if(m.length<2) return null;
   for(let i=1;i<m.length;i++) if(Math.abs(m[i].y-m[i-1].y)<1) return null;
-  const seg=y=>{ let i=0; while(i<m.length-2 && y>m[i+1].y) i++; return [m[i],m[i+1]]; };
-  return {
-    r:y=>{ const [a,b]=seg(y); return a.v+(b.v-a.v)*(y-a.y)/(b.y-a.y); },          // tape reading [cm]
-    s:y=>{ const [a,b]=seg(y); return Math.abs((b.v-a.v)*10/(b.y-a.y)); },           // mm per pixel
-  };
+  const y0=m.reduce((s,k)=>s+k.y,0)/m.length, ys=Math.max(1,(m[m.length-1].y-m[0].y)/2);
+  const fitDeg=d=>{ const n=d+1, A=Array.from({length:n},()=>new Array(n+1).fill(0));
+    for(const k of m){ const t=(k.y-y0)/ys, pw=[1,t,t*t]; for(let i=0;i<n;i++){ for(let j=0;j<n;j++) A[i][j]+=pw[i]*pw[j]; A[i][n]+=pw[i]*k.v; } }
+    for(let i=0;i<n;i++){ let piv=i; for(let r=i+1;r<n;r++) if(Math.abs(A[r][i])>Math.abs(A[piv][i])) piv=r; [A[i],A[piv]]=[A[piv],A[i]];
+      if(Math.abs(A[i][i])<1e-12) return null;
+      for(let r=0;r<n;r++) if(r!==i){ const f=A[r][i]/A[i][i]; for(let j=i;j<=n;j++) A[r][j]-=f*A[i][j]; } }
+    const c=A.map((row,i)=>row[n]/row[i]); while(c.length<3) c.push(0); return c; };
+  let c = m.length>=4 ? fitDeg(2) : null;
+  // the quadratic must stay monotonic and must not change the scale wildly over the photo
+  const lin=fitDeg(1); if(!lin) return null;
+  const maxRes=cc=>Math.max(...m.map(k=>{ const t=(k.y-y0)/ys; return Math.abs(k.v-(cc[0]+cc[1]*t+cc[2]*t*t)); }));
+  // keep the quadratic only if it really explains the marks better and changes the scale moderately
+  // over the bottle (perspective of a few %); far from the marks a quadratic extrapolates badly
+  if(c){ const ext=[...m.map(k=>k.y), p.base?p.base.y:m[m.length-1].y, p.top?p.top.y:m[0].y];
+    const d=y=>c[1]+2*c[2]*(y-y0)/ys, d0=d(Math.min(...ext)), d1=d(Math.max(...ext));
+    if(d0*d1<=0 || Math.max(Math.abs(d0),Math.abs(d1))/Math.min(Math.abs(d0),Math.abs(d1))>1.15 || maxRes(lin)-maxRes(c)<0.08) c=null; }
+  if(!c) c=lin;
+  const r=y=>{ const t=(y-y0)/ys; return c[0]+c[1]*t+c[2]*t*t; };
+  const res=m.map(k=>({v:k.v, mm:(k.v-r(k.y))*10}));
+  return { r, s:y=>Math.abs((c[1]+2*c[2]*(y-y0)/ys)/ys*10), res, deg:c[2]?2:1 };   // r: reading [cm], s: mm per pixel
 }
 function polyX(poly,y){ // x of a polyline (points sorted by y) at y, clamped at the ends
   if(!poly.length) return null; const q=poly.slice().sort((a,b)=>a.y-b.y);
@@ -310,6 +327,11 @@ function compute(){
   if(!S) W.push(`Brak zdjęcia z boku – długość = szerokość × ${fmt(ratio,2)}.`);
   if(!PH.front.top) W.push('Nie zaznaczono wylotu na zdjęciu z przodu – wysokość = najwyższy punkt krawędzi.');
   if(knownV && Math.abs(c-1)>0.08) W.push(`Skalowanie do znanej pojemności zmienia szerokość i długość o ${fmt((c-1)*100,1)} % – sprawdź kalibrację miarki.`);
+  for(const [key,nm] of [['front','przodu'],['side','boku']]){ const q=PH[key], T=tape(q); if(!T) continue;
+    const bad=T.res.filter(r=>Math.abs(r.mm)>3).sort((a,b)=>Math.abs(b.mm)-Math.abs(a.mm))[0];
+    if(bad) W.push(`Kreska ${fmt(bad.v,1)} cm na zdjęciu z ${nm} odbiega o ${fmt(bad.mm,1)} mm od pozostałych – sprawdź, czy kliknięta jest właściwa kreska i czy wartość się zgadza.`);
+    const m=measure(q); if(m && q.top){ const ys=[...q.left,...q.right].map(t=>t.y); const hc=m.hOf(Math.min(...ys));
+      if(m.Htop-hc>3) W.push(`Krawędzie na zdjęciu z ${nm} kończą się ${fmt(m.Htop-hc,0)} mm pod wylotem – powyżej szerokość jest przyjęta jak w najwyższym punkcie (szyjka będzie za szeroka). Obrysuj krawędzie do wylotu albo użyj „Wykryj krawędzie”.`); } }
   if(tape(PH.front) && PH.front.marks.filter(m=>isFinite(m.v)).length<3) W.push('Tylko 2 kreski miarki na zdjęciu z przodu – dodaj kreski u góry i u dołu, żeby skompensować perspektywę.');
   result={prof,H,V,V0:V0*(knownV?c*c:1),kF,kS,c,wall,S:!!S};
   render(result,W);
@@ -390,9 +412,11 @@ function updateUI(){
   // marks table
   $('marksBox').style.display = p.marks.length ? '' : 'none';
   const tb=$('marksBody'); const sorted=p.marks.map((m,i)=>({m,i})).sort((a,b)=>a.m.y-b.m.y);
-  if(tb.dataset.sig!==sorted.map(o=>o.i+':'+o.m.v).join(',')+cur){
-    tb.innerHTML=sorted.map(({m,i})=>`<tr><td class="note">kreska ${i+1}</td><td><input type="number" step="0.5" data-i="${i}" value="${isFinite(m.v)?m.v:''}" class="${isFinite(m.v)?'':'need'}" aria-label="Wartość kreski ${i+1} w cm"> <span class="note">cm</span></td><td><button class="del" data-i="${i}" aria-label="Usuń kreskę ${i+1}">×</button></td></tr>`).join('');
-    tb.dataset.sig=sorted.map(o=>o.i+':'+o.m.v).join(',')+cur;
+  const TT=tape(p), dev=m=>TT&&isFinite(m.v)&&TT.res.length>2 ? (m.v-TT.r(m.y))*10 : null;
+  const sig=sorted.map(o=>o.i+':'+o.m.v+':'+Math.round(o.m.y)).join(',')+cur;
+  if(tb.dataset.sig!==sig){
+    tb.innerHTML=sorted.map(({m,i})=>`<tr><td class="note">kreska ${i+1}</td><td><input type="number" step="0.5" data-i="${i}" value="${isFinite(m.v)?m.v:''}" class="${isFinite(m.v)?'':'need'}" aria-label="Wartość kreski ${i+1} w cm"> <span class="note">cm</span>${dev(m)!=null?` <span class="note" style="color:${Math.abs(dev(m))>3?'#c00':'inherit'}" title="odchyłka od krzywej miarki">${dev(m)>=0?'+':''}${fmt(dev(m),1)} mm</span>`:''}</td><td><button class="del" data-i="${i}" aria-label="Usuń kreskę ${i+1}">×</button></td></tr>`).join('');
+    tb.dataset.sig=sig;
     tb.querySelectorAll('input').forEach(inp=>inp.addEventListener('change',()=>{ const v=parseFloat(inp.value.replace(',','.')); pushUndo(); p.marks[+inp.dataset.i].v=isFinite(v)?v:NaN; tb.dataset.sig=''; changed(); }));
     tb.querySelectorAll('.del').forEach(b=>b.addEventListener('click',()=>{ pushUndo(); p.marks.splice(+b.dataset.i,1); tb.dataset.sig=''; changed(); }));
   }
@@ -508,9 +532,9 @@ function detectEdges(){
     for(let k=rows-1;k>=0;k--){ cur.fill(-1e9); const c=xc(k);
       const aL=anL.filter(q=>Math.abs(q.k-k)<=1), aR=anR.filter(q=>Math.abs(q.k-k)<=1);
       for(let w=2;w<=half;w++){ const xl=Math.round(c-w), xr=Math.round(c+w); if(xl<limL||xr>limR) continue;
-        if(aL.length && !aL.some(q=>Math.abs(q.x-(c-w))<=4)) continue;
-        if(aR.length && !aR.some(q=>Math.abs(q.x-(c+w))<=4)) continue;
-        const sc=Math.sqrt(E[k*W+xl]*E[k*W+xr])*(0.75+0.25*w/half);
+        // hand-clicked points pull the path strongly but don't forbid it (a click a few px off the edge must not break detection)
+        const near=(a,x)=>!a.length?0:(a.some(q=>Math.abs(q.x-x)<=3*R)?1.5:-0.3);
+        const sc=Math.sqrt(E[k*W+xl]*E[k*W+xr])*(0.75+0.25*w/half)+near(aL,c-w)+near(aR,c+w);
         let best=k===rows-1?0:-1e9, bd=0;
         if(k<rows-1) for(let dd=-K;dd<=K;dd++){ const v=prev[w+dd]; if(v===undefined) continue; const t=v-pen*Math.abs(dd); if(t>best){best=t;bd=dd;} }
         cur[w]=best+sc; back[k*(half+1)+w]=bd; }

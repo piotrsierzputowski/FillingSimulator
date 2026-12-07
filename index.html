@@ -82,6 +82,8 @@ select{background:var(--panel-2);border:1px solid var(--line);border-radius:5px;
 .prof input{width:70px;background:var(--panel-2);border:1px solid var(--line);border-radius:4px;padding:2px 5px;text-align:right;font-family:var(--font-num);font-size:12px}
 .prof .del{border:0;background:none;color:var(--muted);cursor:pointer;font-size:15px;line-height:1}
 .prof .del:hover{color:var(--accent)}
+#pasteText{width:100%;background:var(--panel-2);border:1px solid var(--line);border-radius:5px;padding:6px 8px;font-family:var(--font-num);font-size:12px;resize:vertical}
+#pasteMsg.err{color:var(--warnc);font-weight:700}
 
 /* cards */
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
@@ -194,7 +196,12 @@ details ul{color:var(--muted);font-size:12.5px;line-height:1.55;padding-left:18p
         <thead><tr><th>Wysokość<br>[mm]</th><th>Szerokość<br>[mm]</th><th>Długość<br>[mm]</th><th></th></tr></thead>
         <tbody id="profBody"></tbody>
       </table>
-      <div class="row"><button class="btn sm" id="btnAddRow">+ Dodaj punkt</button><span class="note" id="profInfo"></span></div>
+      <div class="row"><button class="btn sm" id="btnAddRow">+ Dodaj punkt</button><button class="btn sm" id="btnPasteProf" aria-expanded="false" aria-controls="pasteBox">Wklej profil</button><span class="note" id="profInfo"></span></div>
+      <div id="pasteBox" hidden style="margin-top:8px">
+        <textarea id="pasteText" rows="8" spellcheck="false" aria-label="Profil butelki do wklejenia" placeholder="wysokość; szerokość; długość&#10;0; 74; 55&#10;5; 80; 61&#10;190; 80; 61"></textarea>
+        <div class="note" style="margin:4px 0 6px">Jeden punkt w wierszu: wysokość, szerokość, długość [mm]. Separator: średnik, tabulator (kopia z Excela) lub spacja; przecinek dziesiętny dozwolony. Wiersze bez trzech liczb (np. nagłówek) są pomijane. Pole startuje z bieżącym profilem.</div>
+        <div class="row"><button class="btn sm main" id="btnPasteApply">Zastosuj</button><button class="btn sm" id="btnPasteCancel">Anuluj</button><span class="note" id="pasteMsg"></span></div>
+      </div>
       <div class="note" style="margin-top:6px">Wymiary wewnętrzne. Wysokość liczona od dna; ostatni punkt to wylot szyjki. Między punktami wymiary zmieniają się liniowo.</div>
       <div style="margin-top:12px" id="g-bottle-prm"></div>
     </div>
@@ -996,6 +1003,31 @@ segInit('segMode','mode',v=>{ if(tmr) now(); S.mode=v; now(); });
 segInit('segView','view',v=>setView(v));
 $('chkEarly').addEventListener('change',e=>{ S.early=e.target.checked; changed(); });
 $('chkCut').addEventListener('change',e=>{ S.cut=e.target.checked; lastGeoKey=''; rebuild3D(); lastShown=-1; showAt(simT); });
+// paste profile: one point per line "h; w; l" (semicolon, tab or whitespace; decimal comma allowed)
+function parseProfile(txt){
+  const rows=[], bad=[];
+  txt.split(/\r?\n/).forEach((line,i)=>{
+    const t=line.trim(); if(!t) return;
+    const parts = /[;\t]/.test(t) ? t.split(/[;\t]+/) : t.split(/\s+/);
+    const nums = parts.map(s=>s.trim()).filter(Boolean).map(s=>Number(s.replace(',','.')));
+    if(nums.length>=3 && nums.slice(0,3).every(isFinite)) rows.push(nums.slice(0,3));
+    else if(/\d/.test(t) && rows.length) bad.push(i+1);   // a header line before the data is fine, junk after it is reported
+  });
+  return {rows,bad};
+}
+const pasteToggle=open=>{ $('pasteBox').hidden=!open; $('btnPasteProf').setAttribute('aria-expanded',open);
+  if(open){ $('pasteText').value=['wysokość; szerokość; długość',...S.prof.map(r=>r.map(v=>String(v).replace('.',',')).join('; '))].join('\n'); $('pasteMsg').textContent=''; $('pasteMsg').className='note'; $('pasteText').focus(); } };
+$('btnPasteProf').addEventListener('click',()=>pasteToggle($('pasteBox').hidden));
+$('btnPasteCancel').addEventListener('click',()=>pasteToggle(false));
+$('btnPasteApply').addEventListener('click',()=>{
+  const {rows,bad}=parseProfile($('pasteText').value), msg=$('pasteMsg');
+  const err=t=>{ msg.textContent=t; msg.className='note err'; };
+  if(rows.length<2) return err('Potrzebne są co najmniej 2 punkty z trzema liczbami.');
+  if(bad.length) return err(`Nie rozpoznano wierszy: ${bad.join(', ')}.`);
+  if(rows.some(r=>r[0]<0||r[1]<=0||r[2]<=0)) return err('Wysokość ≥ 0, szerokość i długość > 0.');
+  const hs=rows.map(r=>r[0]); if(new Set(hs).size!==hs.length) return err('Wysokości się powtarzają.');
+  S.prof=rows.sort((a,b)=>a[0]-b[0]); renderProfile(); pasteToggle(false); changed(true);
+});
 $('btnAddRow').addEventListener('click',()=>{ const p=sortedProfile(); const l=p[p.length-1]; S.prof.push([l[0]+10,l[1],l[2]]); renderProfile(); changed(true); });
 $('preset').addEventListener('change',e=>{ const pr=PRESETS[e.target.value]; if(!pr) return; S.shape=pr.shape; S.prof=pr.prof.map(r=>r.slice()); segSet('segShape',S.shape);
   setParam('dose',pr.dose); const H=pr.prof[pr.prof.length-1][0];
